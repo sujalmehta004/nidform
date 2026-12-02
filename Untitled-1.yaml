@@ -1,0 +1,591 @@
+POST /PreEnrollment/enterOtp HTTP/2
+Host: enrollment.donidcr.gov.np
+Cookie: JSESSIONID=6759DBB3AB5BB33B6CB58890CF9DB14E; _ga=GA1.1.1920469790.1796219299; _clck=zt9wm%5E2%5Egbn%5E0%5E2527; _clsk=2nbwej%5E1796219302120%5E1%5E1%5Ea.clarity.ms%2Fcollect; _ga_CK0L6TF2HX=GS2.1.s1796219298$o1$g1$t1796219312$j46$l0$h0; SERVERID=a1
+Content-Length: 23
+Cache-Control: max-age=0
+Sec-Ch-Ua: "Not:A-Brand";v="8", "Chromium";v="156"
+Sec-Ch-Ua-Mobile: ?0
+Sec-Ch-Ua-Platform: "macOS"
+Accept-Language: en-US,en;q=0.9
+Upgrade-Insecure-Requests: 1
+Content-Type: application/x-www-form-urlencoded
+User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36
+Origin: https://enrollment.donidcr.gov.np
+Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7
+Sec-Fetch-Site: same-origin
+Sec-Fetch-Mode: navigate
+Sec-Fetch-User: ?1
+Sec-Fetch-Dest: document
+Referer: https://enrollment.donidcr.gov.np/PreEnrollment/enterMobileNumber
+Accept-Encoding: gzip, deflate, br
+Priority: u=0, i
+
+mobileNumber=9805344374
+
+
+THEN WE GET THE OTP AND THEN THE OTP SEND IS THIS
+
+POST /PreEnrollment/validateOtp HTTP/2
+Host: enrollment.donidcr.gov.np
+Cookie: JSESSIONID=6759DBB3AB5BB33B6CB58890CF9DB14E; _ga=GA1.1.1920469790.1796219299; _clck=zt9wm%5E2%5Egbn%5E0%5E2527; _clsk=2nbwej%5E1796219302120%5E1%5E1%5Ea.clarity.ms%2Fcollect; _ga_CK0L6TF2HX=GS2.1.s1796219298$o1$g1$t1796219312$j46$l0$h0; SERVERID=a1
+Content-Length: 39
+Cache-Control: max-age=0
+Sec-Ch-Ua: "Not:A-Brand";v="8", "Chromium";v="156"
+Sec-Ch-Ua-Mobile: ?0
+Sec-Ch-Ua-Platform: "macOS"
+Accept-Language: en-US,en;q=0.9
+Upgrade-Insecure-Requests: 1
+Content-Type: application/x-www-form-urlencoded
+User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36
+Origin: https://enrollment.donidcr.gov.np
+Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7
+Sec-Fetch-Site: same-origin
+Sec-Fetch-Mode: navigate
+Sec-Fetch-User: ?1
+Sec-Fetch-Dest: document
+Referer: https://enrollment.donidcr.gov.np/PreEnrollment/enterOtp
+Accept-Encoding: gzip, deflate, br
+Priority: u=0, i
+
+otpBox1=7&otpBox2=5&otpBox3=0&otpBox4=9
+
+AND THE RESPONSE IS 
+HTTP/2 302 Found
+Location: dashBoard
+Content-Length: 0
+Date: Wed, 02 Dec 2026 13:41:30 GMT
+
+
+FOR NEW ENROLLMENT 
+
+POST /PreEnrollment/form HTTP/2
+Host: enrollment.donidcr.gov.np
+Cookie: JSESSIONID=6759DBB3AB5BB33B6CB58890CF9DB14E; _ga=GA1.1.1920469790.1796219299; _clck=zt9wm%5E2%5Egbn%5E0%5E2527; _clsk=2nbwej%5E1796219302120%5E1%5E1%5Ea.clarity.ms%2Fcollect; _ga_CK0L6TF2HX=GS2.1.s1796219298$o1$g1$t1796219312$j46$l0$h0; SERVERID=a1
+Content-Length: 27
+Cache-Control: max-age=0
+Sec-Ch-Ua: "Not:A-Brand";v="8", "Chromium";v="156"
+Sec-Ch-Ua-Mobile: ?0
+Sec-Ch-Ua-Platform: "macOS"
+Accept-Language: en-US,en;q=0.9
+Upgrade-Insecure-Requests: 1
+Content-Type: application/x-www-form-urlencoded
+User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36
+Origin: https://enrollment.donidcr.gov.np
+Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7
+Sec-Fetch-Site: same-origin
+Sec-Fetch-Mode: navigate
+Sec-Fetch-User: ?1
+Sec-Fetch-Dest: document
+Referer: https://enrollment.donidcr.gov.np/PreEnrollment/dashBoard
+Accept-Encoding: gzip, deflate, br
+Priority: u=0, i
+
+requestNumber=newEnrollment
+
+
+FOR APPOINTMENT Location
+GET /PreEnrollment/earliestAvailableDate?locationCode=114000A HTTP/2
+Host: enrollment.donidcr.gov.np
+Cookie: JSESSIONID=6759DBB3AB5BB33B6CB58890CF9DB14E; _ga=GA1.1.1920469790.1796219299; _clck=zt9wm%5E2%5Egbn%5E0%5E2527; _clsk=2nbwej%5E1796219302120%5E1%5E1%5Ea.clarity.ms%2Fcollect; _ga_CK0L6TF2HX=GS2.1.s1796219298$o1$g1$t1796219312$j46$l0$h0; SERVERID=a1
+Sec-Ch-Ua-Platform: "macOS"
+Accept-Language: en-US,en;q=0.9
+Sec-Ch-Ua: "Not:A-Brand";v="8", "Chromium";v="156"
+Content-Type: application/x-www-form-urlencoded
+Sec-Ch-Ua-Mobile: ?0
+User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36
+Accept: */*
+Sec-Fetch-Site: same-origin
+Sec-Fetch-Mode: cors
+Sec-Fetch-Dest: empty
+Referer: https://enrollment.donidcr.gov.np/PreEnrollment/form
+Accept-Encoding: gzip, deflate, br
+Priority: u=0, i
+
+                       <div class="col-md-6">
+                            <input type="text" id="requestNumber" class="form-control w-100 validation" placeholder="" name="requestNumber" value='8194044287633' readonly>
+                        </div>
+                    </div>
+
+RESPONSE IS LIKE 
+
+HTTP/2 200 OK
+Content-Length: 11
+Date: Wed, 02 Dec 2026 14:34:42 GMT
+
+NID-AVL-ERR
+
+this after that 
+GET /PreEnrollment/getTimeSlot?locationCode=114000A&appointmentDate=%E0%A5%A8%E0%A5%A6%E0%A5%AE%E0%A5%A9-%E0%A5%A7%E0%A5%A6-%E0%A5%A8%E0%A5%A6 HTTP/2
+Host: enrollment.donidcr.gov.np
+Cookie: JSESSIONID=6759DBB3AB5BB33B6CB58890CF9DB14E; _ga=GA1.1.1920469790.1796219299; _clck=zt9wm%5E2%5Egbn%5E0%5E2527; _clsk=2nbwej%5E1796219302120%5E1%5E1%5Ea.clarity.ms%2Fcollect; _ga_CK0L6TF2HX=GS2.1.s1796219298$o1$g1$t1796219312$j46$l0$h0; SERVERID=a1
+Sec-Ch-Ua-Platform: "macOS"
+Accept-Language: en-US,en;q=0.9
+Sec-Ch-Ua: "Not:A-Brand";v="8", "Chromium";v="156"
+Content-Type: application/x-www-form-urlencoded
+Sec-Ch-Ua-Mobile: ?0
+User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36
+Accept: */*
+Sec-Fetch-Site: same-origin
+Sec-Fetch-Mode: cors
+Sec-Fetch-Dest: empty
+Referer: https://enrollment.donidcr.gov.np/PreEnrollment/form
+Accept-Encoding: gzip, deflate, br
+Priority: u=0, i
+
+response is like this 
+
+HTTP/2 200 OK
+Content-Length: 120
+Date: Wed, 02 Dec 2026 14:59:08 GMT
+
+{"01:00-02:00":18,"09:00-10:00":26,"10:00-11:00":23,"11:00-12:00":24,"12:00-01:00":26,"02:00-03:00":28,"03:00-04:00":28}
+
+
+then this happen which i don't think needed , 
+
+POST /PreEnrollment/DraftServlet HTTP/1.1
+Host: enrollment.donidcr.gov.np
+Cookie: JSESSIONID=6759DBB3AB5BB33B6CB58890CF9DB14E; _ga=GA1.1.1920469790.1796219299; _clck=zt9wm%5E2%5Egbn%5E0%5E2527; _clsk=2nbwej%5E1796219302120%5E1%5E1%5Ea.clarity.ms%2Fcollect; _ga_CK0L6TF2HX=GS2.1.s1796219298$o1$g1$t1796219312$j46$l0$h0; SERVERID=a1
+Content-Length: 4502
+Sec-Ch-Ua-Platform: "macOS"
+Accept-Language: en-US,en;q=0.9
+Sec-Ch-Ua: "Not:A-Brand";v="8", "Chromium";v="156"
+Sec-Ch-Ua-Mobile: ?0
+X-Requested-With: XMLHttpRequest
+User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36
+Accept: */*
+Content-Type: application/x-www-form-urlencoded; charset=UTF-8
+Origin: https://enrollment.donidcr.gov.np
+Sec-Fetch-Site: same-origin
+Sec-Fetch-Mode: cors
+Sec-Fetch-Dest: empty
+Referer: https://enrollment.donidcr.gov.np/PreEnrollment/form
+Accept-Encoding: gzip, deflate, br
+Priority: u=1, i
+Connection: keep-alive
+
+formData=%7B%22requestNumber%22%3A%223614084857383%22%2C%22firstNameLoc%22%3A%22%E0%A4%B6%E0%A5%82%E0%A4%9D%E0%A4%86%22%2C%22firstName%22%3A%22KFJ%22%2C%22middleNameLoc%22%3A%22%E0%A4%9D%E0%A4%8A%E0%A4%96%E0%A4%B6%22%2C%22middleName%22%3A%22KFJSK%22%2C%22lastNameLoc%22%3A%22%E0%A4%96%E0%A4%9D%E0%A4%8A%E0%A4%96%E0%A4%B6%22%2C%22lastName%22%3A%22KFJKDS%22%2C%22dobLoc%22%3A%22%E0%A5%A8%E0%A5%A6%E0%A5%A6%E0%A5%AB-%E0%A5%A6%E0%A5%AB-%E0%A5%A6%E0%A5%A9%22%2C%22dob%22%3A%221948-08-18%22%2C%22birthDistrictPlace%22%3A%2214%22%2C%22ccType%22%3A%221%22%2C%22ccNumberLoc%22%3A%22%E0%A5%A9%E0%A5%AF%E0%A5%A8%E0%A5%A6%E0%A5%AE%22%2C%22ccIssuingDistrict%22%3A%221%22%2C%22ccIssuingDateLoc%22%3A%22%E0%A5%A8%E0%A5%A6%E0%A5%AD%E0%A5%AE-%E0%A5%A6%E0%A5%A9-%E0%A5%A8%E0%A5%AB%22%2C%22gender%22%3A%22M%22%2C%22maritalStatus%22%3A%221%22%2C%22fatherStatus%22%3A%221%22%2C%22ccPrevNatCountry%22%3A%22%22%2C%22ccPrevNatRevocationDate%22%3A%22%22%2C%22educationLevel%22%3A%22%22%2C%22profession%22%3A%22%22%2C%22caste%22%3A%22%22%2C%22religion%22%3A%22%22%2C%22telephone%22%3A%22%22%2C%22mobilePhone%22%3A%229805344374%22%2C%22permState%22%3A%221%22%2C%22permDistrict%22%3A%222%22%2C%22permRurMun%22%3A%2210%22%2C%22permWardLoc%22%3A%22%E0%A5%A6%E0%A5%A9%22%2C%22permVillageTolLoc%22%3A%22%E0%A4%8A%E0%A4%96%22%2C%22permVillageTol%22%3A%22JKFJ%22%2C%22tempState%22%3A%22%22%2C%22tempDistrict%22%3A%22%22%2C%22tempRurMun%22%3A%22%22%2C%22tempWardLoc%22%3A%22%22%2C%22tempVillageTolLoc%22%3A%22%22%2C%22tempVillageTol%22%3A%22%22%2C%22fatherFirstNameLoc%22%3A%22%E0%A4%A7%E0%A4%96%E0%A4%B6%E0%A4%86%E0%A4%8A%E0%A4%9D%22%2C%22fatherFirstName%22%3A%22JKFSJD%22%2C%22fatherMiddleNameLoc%22%3A%22%22%2C%22fatherMiddleName%22%3A%22%22%2C%22fatherLastNameLoc%22%3A%22%E0%A4%96%E0%A4%8A%E0%A4%9D%E0%A4%B6%22%2C%22fatherLastName%22%3A%22JFKS%22%2C%22fatherCCNumberLoc%22%3A%22%22%2C%22fatherNinLoc%22%3A%22%22%2C%22fatherNationalityLoc%22%3A%22%22%2C%22fatherNationality%22%3A%22%22%2C%22fatherState%22%3A%22%22%2C%22fatherDistrict%22%3A%22%22%2C%22fatherRurMun%22%3A%22%22%2C%22fatherWardLoc%22%3A%22%22%2C%22fatherVillageTolLoc%22%3A%22%22%2C%22fatherForeignAddressLoc%22%3A%22%22%2C%22motherFirstNameLoc%22%3A%22%E0%A4%8A%E0%A4%82%E0%A4%B6%E0%A4%A7%E0%A4%9D%22%2C%22motherFirstName%22%3A%22KFJSD%22%2C%22motherMiddleNameLoc%22%3A%22%22%2C%22motherMiddleName%22%3A%22%22%2C%22motherLastNameLoc%22%3A%22%E0%A4%8A%E0%A4%96%E0%A4%A7%E0%A4%B6%E0%A4%9D%E0%A4%96%22%2C%22motherLastName%22%3A%22KFJKSDA%22%2C%22motherCCNumberLoc%22%3A%22%22%2C%22motherNinLoc%22%3A%22%22%2C%22motherNationalityLoc%22%3A%22%22%2C%22motherNationality%22%3A%22%22%2C%22motherState%22%3A%22%22%2C%22motherDistrict%22%3A%22%22%2C%22motherRurMun%22%3A%22%22%2C%22motherWardLoc%22%3A%22%22%2C%22motherVillageTolLoc%22%3A%22%22%2C%22motherForeignAddressLoc%22%3A%22%22%2C%22grandFatherFirstNameLoc%22%3A%22%E0%A4%8A%E0%A4%A7%E0%A4%86%E0%A4%9D%22%2C%22grandFatherFirstName%22%3A%22KJFDSJ%22%2C%22grandFatherMiddleNameLoc%22%3A%22%22%2C%22grandFatherMiddleName%22%3A%22%22%2C%22grandFatherLastNameLoc%22%3A%22%E0%A4%8A%E0%A4%96%E0%A4%A7%E0%A4%9D%E0%A4%8A%E0%A4%96%E0%A4%B6%E0%A4%9D%22%2C%22grandFatherLastName%22%3A%22JFKSJ%22%2C%22grandFatherNinLoc%22%3A%22%22%2C%22grandMotherFirstNameLoc%22%3A%22%E0%A4%8A%E0%A4%B6%E0%A4%9D%E0%A4%86%22%2C%22grandMotherFirstName%22%3A%22KJFDSKL%22%2C%22grandMotherMiddleNameLoc%22%3A%22%22%2C%22grandMotherMiddleName%22%3A%22%22%2C%22grandMotherLastNameLoc%22%3A%22%E0%A4%96%E0%A4%9D%E0%A4%A7%E0%A4%96%E0%A4%9D%22%2C%22grandMotherLastName%22%3A%22KFK%22%2C%22grandMotherNinLoc%22%3A%22%22%2C%22spouseFirstNameLoc%22%3A%22%E0%A4%8A%E0%A4%96%E0%A4%B6%E0%A4%86%E0%A4%9D%E0%A4%8A%22%2C%22spouseFirstName%22%3A%22JKFDJKS%22%2C%22spouseMiddleNameLoc%22%3A%22%22%2C%22spouseMiddleName%22%3A%22%22%2C%22spouseLastNameLoc%22%3A%22%E0%A4%8A%E0%A4%9D%E0%A4%A7%E0%A4%B6%E0%A4%96%22%2C%22spouseLastName%22%3A%22JFSK%22%2C%22spouseCCNumberLoc%22%3A%22%22%2C%22spouseNinLoc%22%3A%22%22%2C%22spouseNationalityLoc%22%3A%22%22%2C%22spouseNationality%22%3A%22%22%2C%22spouseState%22%3A%22%22%2C%22spouseDistrict%22%3A%22%22%2C%22spouseRurMun%22%3A%22%22%2C%22spouseWardLoc%22%3A%22%22%2C%22spouseVillageTolLoc%22%3A%22%22%2C%22spouseForeignAddressLoc%22%3A%22%22%2C%22appointmentLocation%22%3A%22114000A%22%2C%22appointmentDate%22%3A%22%E0%A5%A8%E0%A5%A6%E0%A5%AE%E0%A5%A9-%E0%A5%A7%E0%A5%A6-%E0%A5%A8%E0%A5%A6%22%2C%22appointmentTimeSlot%22%3A%2201%3A00-02%3A00%22%2C%22dtBasicExample_length%22%3A%2210%22%2C%22tabName%22%3A%22Appointment%22%7D
+
+HTTP/2 200 OK
+Content-Length: 0
+Date: Wed, 02 Dec 2026 15:33:51 GMT
+
+and final submit is 
+POST /PreEnrollment/appointment HTTP/2
+Host: enrollment.donidcr.gov.np
+Cookie: JSESSIONID=6759DBB3AB5BB33B6CB58890CF9DB14E; _ga=GA1.1.1920469790.1796219299; _clck=zt9wm%5E2%5Egbn%5E0%5E2527; _clsk=2nbwej%5E1796219302120%5E1%5E1%5Ea.clarity.ms%2Fcollect; _ga_CK0L6TF2HX=GS2.1.s1796219298$o1$g1$t1796219312$j46$l0$h0; SERVERID=a1
+Content-Length: 2825
+Cache-Control: max-age=0
+Sec-Ch-Ua: "Not:A-Brand";v="8", "Chromium";v="156"
+Sec-Ch-Ua-Mobile: ?0
+Sec-Ch-Ua-Platform: "macOS"
+Accept-Language: en-US,en;q=0.9
+Upgrade-Insecure-Requests: 1
+Content-Type: application/x-www-form-urlencoded
+User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36
+Origin: https://enrollment.donidcr.gov.np
+Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7
+Sec-Fetch-Site: same-origin
+Sec-Fetch-Mode: navigate
+Sec-Fetch-User: ?1
+Sec-Fetch-Dest: document
+Referer: https://enrollment.donidcr.gov.np/PreEnrollment/form
+Accept-Encoding: gzip, deflate, br
+Priority: u=0, i
+
+requestNumber=3614084857383&firstNameLoc=%E0%A4%B6%E0%A5%82%E0%A4%9D%E0%A4%86&firstName=KFJ&middleNameLoc=%E0%A4%9D%E0%A4%8A%E0%A4%96%E0%A4%B6&middleName=KFJSK&lastNameLoc=%E0%A4%96%E0%A4%9D%E0%A4%8A%E0%A4%96%E0%A4%B6&lastName=KFJKDS&dobLoc=%E0%A5%A8%E0%A5%A6%E0%A5%A6%E0%A5%AB-%E0%A5%A6%E0%A5%AB-%E0%A5%A6%E0%A5%A9&dob=1948-08-18&birthDistrictPlace=14&ccType=1&ccNumberLoc=%E0%A5%A9%E0%A5%AF%E0%A5%A8%E0%A5%A6%E0%A5%AE&ccIssuingDistrict=1&ccIssuingDateLoc=%E0%A5%A8%E0%A5%A6%E0%A5%AD%E0%A5%AE-%E0%A5%A6%E0%A5%A9-%E0%A5%A8%E0%A5%AB&gender=M&maritalStatus=1&fatherStatus=1&ccPrevNatCountry=&ccPrevNatRevocationDate=&educationLevel=&profession=&caste=&religion=&telephone=&mobilePhone=9805344374&permState=1&permDistrict=2&permRurMun=10&permWardLoc=%E0%A5%A6%E0%A5%A9&permVillageTolLoc=%E0%A4%8A%E0%A4%96&permVillageTol=JKFJ&tempState=&tempDistrict=&tempRurMun=&tempWardLoc=&tempVillageTolLoc=&tempVillageTol=&fatherFirstNameLoc=%E0%A4%A7%E0%A4%96%E0%A4%B6%E0%A4%86%E0%A4%8A%E0%A4%9D&fatherFirstName=JKFSJD&fatherMiddleNameLoc=&fatherMiddleName=&fatherLastNameLoc=%E0%A4%96%E0%A4%8A%E0%A4%9D%E0%A4%B6&fatherLastName=JFKS&fatherCCNumberLoc=&fatherNinLoc=&fatherNationalityLoc=&fatherNationality=&fatherState=&fatherDistrict=&fatherRurMun=&fatherWardLoc=&fatherVillageTolLoc=&fatherForeignAddressLoc=&motherFirstNameLoc=%E0%A4%8A%E0%A4%82%E0%A4%B6%E0%A4%A7%E0%A4%9D&motherFirstName=KFJSD&motherMiddleNameLoc=&motherMiddleName=&motherLastNameLoc=%E0%A4%8A%E0%A4%96%E0%A4%A7%E0%A4%B6%E0%A4%9D%E0%A4%96&motherLastName=KFJKSDA&motherCCNumberLoc=&motherNinLoc=&motherNationalityLoc=&motherNationality=&motherState=&motherDistrict=&motherRurMun=&motherWardLoc=&motherVillageTolLoc=&motherForeignAddressLoc=&grandFatherFirstNameLoc=%E0%A4%8A%E0%A4%A7%E0%A4%86%E0%A4%9D&grandFatherFirstName=KJFDSJ&grandFatherMiddleNameLoc=&grandFatherMiddleName=&grandFatherLastNameLoc=%E0%A4%8A%E0%A4%96%E0%A4%A7%E0%A4%9D%E0%A4%8A%E0%A4%96%E0%A4%B6%E0%A4%9D&grandFatherLastName=JFKSJ&grandFatherNinLoc=&grandMotherFirstNameLoc=%E0%A4%8A%E0%A4%B6%E0%A4%9D%E0%A4%86&grandMotherFirstName=KJFDSKL&grandMotherMiddleNameLoc=&grandMotherMiddleName=&grandMotherLastNameLoc=%E0%A4%96%E0%A4%9D%E0%A4%A7%E0%A4%96%E0%A4%9D&grandMotherLastName=KFK&grandMotherNinLoc=&spouseFirstNameLoc=%E0%A4%8A%E0%A4%96%E0%A4%B6%E0%A4%86%E0%A4%9D%E0%A4%8A&spouseFirstName=JKFDJKS&spouseMiddleNameLoc=&spouseMiddleName=&spouseLastNameLoc=%E0%A4%8A%E0%A4%9D%E0%A4%A7%E0%A4%B6%E0%A4%96&spouseLastName=JFSK&spouseCCNumberLoc=&spouseNinLoc=&spouseNationalityLoc=&spouseNationality=&spouseState=&spouseDistrict=&spouseRurMun=&spouseWardLoc=&spouseVillageTolLoc=&spouseForeignAddressLoc=&appointmentLocation=114000A&appointmentDate=%E0%A5%A8%E0%A5%A6%E0%A5%AE%E0%A5%A9-%E0%A5%A7%E0%A5%A6-%E0%A5%A8%E0%A5%A6&appointmentTimeSlot=01%3A00-02%3A00&dtBasicExample_length=10&tabName=Appointment
+
+
+response is 
+
+HTTP/2 302 Found
+Location: generateReceipt
+Content-Length: 0
+Date: Wed, 02 Dec 2026 15:35:02 GMT
+
+then 
+
+GET /PreEnrollment/generateReceipt HTTP/2
+Host: enrollment.donidcr.gov.np
+Cookie: JSESSIONID=6759DBB3AB5BB33B6CB58890CF9DB14E; _ga=GA1.1.1920469790.1796219299; _clck=zt9wm%5E2%5Egbn%5E0%5E2527; _clsk=2nbwej%5E1796219302120%5E1%5E1%5Ea.clarity.ms%2Fcollect; _ga_CK0L6TF2HX=GS2.1.s1796219298$o1$g1$t1796219312$j46$l0$h0; SERVERID=a1
+Cache-Control: max-age=0
+Accept-Language: en-US,en;q=0.9
+Upgrade-Insecure-Requests: 1
+User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36
+Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7
+Sec-Fetch-Site: same-origin
+Sec-Fetch-Mode: navigate
+Sec-Fetch-User: ?1
+Sec-Fetch-Dest: document
+Sec-Ch-Ua: "Not:A-Brand";v="8", "Chromium";v="156"
+Sec-Ch-Ua-Mobile: ?0
+Sec-Ch-Ua-Platform: "macOS"
+Referer: https://enrollment.donidcr.gov.np/PreEnrollment/form
+Accept-Encoding: gzip, deflate, br
+Priority: u=0, i
+
+and response is 
+
+HTTP/2 200 OK
+Content-Type: text/html;charset=UTF-8
+Date: Wed, 02 Dec 2026 15:35:35 GMT
+
+
+    <!DOCTYPE html>
+    <html lang="en">
+
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <link rel="icon" href="images/govlogo.png" type="image/icon">
+        <link rel="stylesheet" href="library/bootstrap.min.css">
+        <script src="library/ajax_googleapi.js"></script>
+        <link rel="stylesheet" href="css/receipt.css">
+        <title>NID Pre-Enrollment</title>
+        <style>
+            @font-face {
+                font-family: 'kalimati';
+                src: url('Kalimati.ttf');
+            }
+            
+            .main_text {
+                font-family: "kalimati", Verdana, Tahoma;
+            }
+        </style>
+    </head>
+
+    <body>
+        <div id="action">
+            <input type="hidden" id="receiptData" value='{"requestNumber":"3614084857383","firstName":"KFJ","middleName":"KFJSK","lastName":"KFJKDS","firstNameLoc":"शूझआ","middleNameLoc":"झऊखश","lastNameLoc":"खझऊखश","dob":"1948-08-18","dobLoc":"२००५-०५-०३","birthDistrictPlace":"14","country":"","gender":"M","maritalStatus":"1","mobilePhone":"9805344374","telephone":"","tempState":"","tempDistrict":"","tempRurMun":"","tempWardLoc":"","tempVillageTol":"","tempVillageTolLoc":"","permState":"1","permDistrict":"2","permRurMun":"10","permWardLoc":"०३","permVillageTol":"JKFJ","permVillageTolLoc":"ऊख","ccNumberLoc":"३९२०८","ccType":"1","ccIssuingDistrict":"1","ccIssuingDateLoc":"२०७८-०३-२५","fatherNin":"","fatherNinLoc":"","fatherFirstName":"JKFSJD","fatherMiddleName":"","fatherLastName":"JFKS","fatherFirstNameLoc":"धखशआऊझ","fatherMiddleNameLoc":"","fatherLastNameLoc":"खऊझश","fatherCCNumberLoc":"","fatherNationality":"","fatherNationalityLoc":"","fatherState":"","fatherDistrict":"","fatherRurMun":"","fatherWardLoc":"","fatherVillageTolLoc":"","fatherForeignAddressLoc":"","motherNin":"","motherNinLoc":"","motherFirstName":"KFJSD","motherMiddleName":"","motherLastName":"KFJKSDA","motherFirstNameLoc":"ऊंशधझ","motherMiddleNameLoc":"","motherLastNameLoc":"ऊखधशझख","motherCCNumberLoc":"","motherNationality":"","motherNationalityLoc":"","motherState":"","motherDistrict":"","motherRurMun":"","motherWardLoc":"","motherVillageTolLoc":"","motherForeignAddressLoc":"","grandFatherNinLoc":"","grandFatherNin":"","grandFatherFirstName":"KJFDSJ","grandFatherMiddleName":"","grandFatherLastName":"JFKSJ","grandFatherFirstNameLoc":"ऊधआझ","grandFatherMiddleNameLoc":"","grandFatherLastNameLoc":"ऊखधझऊखशझ","grandMotherNin":"","grandMotherNinLoc":"","grandMotherFirstName":"KJFDSKL","grandMotherMiddleName":"","grandMotherLastName":"KFK","grandMotherFirstNameLoc":"ऊशझआ","grandMotherMiddleNameLoc":"","grandMotherLastNameLoc":"खझधखझ","spouseNin":"","spouseNinLoc":"","spouseFirstName":"JKFDJKS","spouseMiddleName":"","spouseLastName":"JFSK","spouseFirstNameLoc":"ऊखशआझऊ","spouseMiddleNameLoc":"","spouseLastNameLoc":"ऊझधशख","spouseCCNumberLoc":"","spouseNationality":"","spouseNationalityLoc":"","spouseState":"","spouseDistrict":"","spouseRurMun":"","spouseWardLoc":"","spouseVillageTolLoc":"","spouseForeignAddressLoc":"","caste":"","religion":"","educationLevel":"","profession":"","appointmentDate":"२०८३-१०-२०","appointmentTime":"01:00-02:00","appointmentLocationCode":"जिल्ला प्रशासन कार्यालय सुनसरी","fatherStatus":"1","permWard":"03","tempWard":""}'>
+        </div>
+
+        <div class="container">
+            <div class="close_button">
+                
+                <a href="#" onclick="closeReceipt()" class="close_receipt"> <img class="close_img" src="images/close1.png"></a>
+            </div>
+        </div>
+        <div class="container">
+            <div class="print_button">
+                
+                <a href="#" onclick="printContent('printable')" class="print_receipt"> <img class="print_img" src="images/printer.png"></a>
+            </div>
+        </div>
+        <div class="container" id="printable">
+            <div class="wrapper">
+                <header class="header">
+                    <figure class="logo">
+                        <img class="gov_logo" src="images/govlogo.png" alt="logo">
+                    </figure>
+                    <div class="header_text">
+                        <p class="main_text">
+                            नेपाल सरकार
+                        </p>
+                        <p class="main_text">
+                            गृह मन्‍त्रालय
+                        </p>
+                        <p class="main_text">
+                            राष्ट्रिय परिचयपत्र तथा पञ्‍जीकरण विभाग
+                        </p>
+                        <p class="main_text">
+                            राष्ट्रिय परिचयपत्रकाे लागि अनलाईन आवेदन फाराम
+                        </p>
+                    </div>
+                </header>
+                <div class="table1">
+                    <table class="table table-borderless table-responsive-sm">
+                        <thead>
+                            <tr>
+                                <td class="tabletop">आवेदन नम्बर:</td>
+                                <td class="thtoppadd" id="requestNumber"></td>
+                                <!-- <td class="tabletop1"></td>
+                                <td class="thtoppadd"></td>
+
+                                <td class="tabletop"></td>
+                                <td class="thtoppadd"></td> -->
+
+                            </tr>
+                        </thead>
+
+                    </table>
+                </div>
+                <div class="main_content">
+                    <h3 class="main_content_header">
+                        व्यक्त्तिगत विवरण:
+                    </h3>
+                    <table class="table table-borderless table-responsive-sm">
+                        <thead>
+                            <tr>
+                                <td class="tablespc">पहिलो नाम:</td>
+                                <td id="firstNameLoc" class="first_row"></td>
+                                <td class="tablespc1">First Name:</td>
+                                <td id="firstName" class="second_row"></td>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td class="table1">बीचको नाम:</td>
+                                <td id="middleNameLoc" class="first_row"></td>
+                                <td>Middle Name:</td>
+                                <td id="middleName" class="second_row"></td>
+                            </tr>
+                            <tr>
+                                <td class="table1">थर:</td>
+                                <td id="lastNameLoc" class="first_row"></td>
+                                <td>Last Name:</td>
+                                <td id="lastName" class="second_row"></td>
+                            </tr>
+                            <tr>
+                                <td class="table1">जन्म मिति(वि.सं): </td>
+                                <td id="dobLoc" class="first_row"></td>
+                                <td>DOB(AD):</td>
+                                <td id="dob" class="second_row"></td>
+                            </tr>
+                            <tr>
+                                <td class="table1">लिङ्‌ग: </td>
+                                <td id="gender" class="first_row"></td>
+                                <td class="table1">Mobile No. :</td>
+                                <td id="mobilePhone" class="second_row"></td>
+
+                            </tr>
+                            <tr>
+
+                                <td>वैवाहिक स्थिति: </td>
+                                <td id="maritalStatus" class="first_row"></td>
+                            </tr>
+
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="sub_content">
+                    <h5 class="sub_content_header">
+                        नागरिकताको विवरण:
+                    </h5>
+                    <table class="table table-borderless table-responsive-sm">
+                        <thead>
+                            <tr>
+                                <td class="tablespc">नागरिकता नम्बर:</td>
+                                <td id="ccNumberLoc" class="first_row"></td>
+                                <td class="tablespc">जारी मिति:</td>
+                                <td id="ccIssuingDateLoc" class="second_row"></td>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td class="tablespc">जिल्ला:</td>
+                                <td id="ccIssuingDistrict"></td>
+                                <td class="tablespc">किसिम:</td>
+                                <td id="ccType"></td>
+                            </tr>
+
+
+                        </tbody>
+                    </table>
+                </div>
+                <div class="address_content">
+                    <table class="table table-borderless table-responsive-sm">
+                        <thead>
+                            <tr>
+                                <th id="addressid" class="underline tablespc3">ठेगाना </th>
+                                <th class="underline tablespc3">स्थायी </th>
+                                <th class="ll"> </th>
+                                <th class="underline tablespc4">अस्थायी </th>
+
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>प्रदेश:</td>
+                                <td id="permState"></td>
+                                <td></td>
+                                <td id="tempState"></td>
+
+                            </tr>
+                            <tr>
+                                <td>जिल्ला: </td>
+                                <td id="permDistrict"></td>
+                                <td></td>
+                                <td id="tempDistrict"></td>
+
+                            </tr>
+                            <tr>
+                                <td>गा.पा/न.पा: </td>
+                                <td id="permRurMun"></td>
+                                <td></td>
+                                <td id="tempRurMun"></td>
+
+                            </tr>
+                            <tr>
+                                <td>वडा नं: </td>
+                                <td id="permWardLoc"></td>
+                                <td></td>
+                                <td id="tempWardLoc"></td>
+
+                            </tr>
+                            <tr>
+                                <td>गाउँ टोल: </td>
+                                <td id="permVillageTolLoc"></td>
+                                <td></td>
+                                <td id="tempVillageTolLoc"></td>
+                            </tr>
+
+
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="family_status">
+                    <table class="table table-borderless table-responsive-sm">
+                        <thead>
+                            <tr>
+                                <th class="underline table_new">पारिवारिक विवरण </th>
+                                <th class="underline table_family_details">बाबु </th>
+                                <th class="underline table_family_details">आमा </th>
+                                <th class="underline table_family_details married">पति/पत्नी </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td class="table_new">नाम:</td>
+                                <td id="fatherName" class="table_family_details"></td>
+                                <td id="motherName" class="table_family_details"></td>
+                                <td id="spouseName" class="table_family_details"></td>
+                            </tr>
+                            <tr>
+                                <td class="table1">नागरिकता नं: </td>
+                                <td id="fatherCCNumberLoc"></td>
+                                <td id="motherCCNumberLoc"></td>
+                                <td id="spouseCCNumberLoc"></td>
+                            </tr>
+                            <tr>
+                                <td class="table1">राष्ट्रिय परिचय नं: </td>
+                                <td id="fatherNinLoc"></td>
+                                <td id="motherNinLoc"></td>
+                                <td id="spouseNinLoc"></td>
+                            </tr>
+
+                            <tr>
+                                <th id="permadd" class="underline">स्थायी ठेगाना: </th>
+                            </tr>
+                            <tr>
+                                <td class="table1">प्रदेश: </td>
+                                <td id="fatherState"></td>
+                                <td id="motherState"></td>
+                                <td id="spouseState"></td>
+                            </tr>
+                            <tr>
+                                <td class="table1">जिल्ला: </td>
+                                <td id="fatherDistrict"></td>
+                                <td id="motherDistrict"></td>
+                                <td id="spouseDistrict"></td>
+                            </tr>
+                            <tr>
+                                <td class="table1">गा.पा/न.पा: </td>
+                                <td id="fatherRurMun"></td>
+                                <td id="motherRurMun"></td>
+                                <td id="spouseRurMun"></td>
+                            </tr>
+                            <tr>
+                                <td class="table1">वडा नं: </td>
+                                <td id="fatherWardLoc"></td>
+                                <td id="motherWardLoc"></td>
+                                <td id="spouseWardLoc"></td>
+                            </tr>
+
+                            <tr>
+                                <td class="table1" id="foreignAddress">बिदेशी ठेगाना: </td>
+                                <td id="fatherForeignAddressLoc"></td>
+                                <td id="motherForeignAddressLoc"></td>
+                                <td id="spouseForeignAddressLoc"></td>
+                            </tr>
+
+                        </tbody>
+                    </table>
+                </div>
+                <div class="addlocation">
+                    <table class="table table-borderless table-responsive-sm">
+                        <thead>
+                            <tr>
+                                <th class="underline bottom_table">Appointment Details </th>
+
+
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td class="tablespc-app">Location:</td>
+                                <td id="appointmentLocation"></td>
+
+                            </tr>
+
+                            <tr>
+                                <td class="tables1-app">Date: </td>
+                                <td id="appointmentDate"></td>
+                            </tr>
+                            <tr>
+                                <td class="tables1-app">Time: </td>
+                                <td id="appointmentTime"></td>
+                            </tr>
+
+                        </tbody>
+                    </table>
+                </div>
+	<!--  	
+		<table style="border:0px solid black">
+		<tr>
+		<td style="width:40%;border:0px solid black">
+			<figure class="qr_img">
+                    <img src="data:image/png;base64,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">
+               </figure>
+        </td>
+        <td style="width:60%;line-height:1;padding:35px;border:1px solid black">
+        <h5><u>राष्ट्रिय परिचयपत्रको लागि आवेदन दिदा आवश्यक कागजातहरु </u></h5>
+        	<p style="font-size:12px">
+							१) नेपाली नागरिकताको सक्कल प्रमाणपत्र।(अनिवार्य)<br>
+							२) नागरिकताको प्रमाणपत्रमा जनम मिती नखुलेको हकमा सो खुल्ने प्रमाणपत्र। <br>
+							३) बसाई सराई गरेको हकमा सोको सक्कल प्रमाणपत्र।<br>
+							४) विवाहितको हकमा नागरिकतामा पति वा पत।नीको नाम उल्लेख नभएमा विवाह दर्ताको प्रमाणपत्र वा अन्य नाता खुल्ने प्रमाण।<br>
+							५) राहदानी लिएकाको हकमा सक्कल राहादानी। (सम्भव भएसम्म)	 
+			</p>
+        </td>
+		</table>
+		-->
+		<div class="qr_fig">
+            <figure class="qr_img">
+                <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAV4AAAFeAQAAAADlUEq3AAAHYklEQVR42u2aQY6zyBKEE7Fghy+AxDXYcSX7AsZcwFypdnUNJC5gdiwQOV+U5z2N7H+k2VArt1otqx22isrMyIisMv/vP7v9wD/wD/wD/8A/8A/8A/8DfJhdgq+hqbtmiKVv8+BNbe2rM+uWh5WZwL0/bb+F+do7yEtcntbcfL/aXIR28iUTuCunsDyqco3LGtpHbyy+Np9ic+34nnzgZ78P21xs/rCZ1VrnY1zGsN/7Nid42tguImVWEcr5FvWCbfzzA54EJoLVbFX77JejYsELUTv6+W7LGv8U7pPARsiW57/8fif/SWD9BEppYQ8PK8dgxcaL+eIN6/8DFZwDBvCoVESDIriQVHXHTpJRqdximwfMgm/BWPOLjIrlC6rx1gNss1+pry4T+KiWMc7Wt6M3l41cIoWaQvjmElX4mcA9CyaZyxc5E1oiWHcK4quar8ZbZSZwt182mI2/7cOWKTq8RxyLQLn5s1sygY3Y7fdqpvtMDs3yLhtI4JprXz4/Ingi2AreNVJ6H+LCjg30xMonJ6l4hCUTuCefSRjyp/WtXVN1P3t6cUsPun1U93lgA9l6ZJ1qysNGdfvq+vVIA8oFVj5DrfO98wmW65p7T0E5ZX7tGx4nExgtVLUrRNdbEe2GGDB4hoA2t+hPywT2WK4bwWKvWOpMadeVFcQ0wnWkVpsJ7HPNvhkaYJmC3QIRJJEQKhSXUfiZwNGurBMdIrXGToqED6TahkJgJ5c8YN6FSZ70wQClEEQUbDsSx/9plVzgFta1Hj5p7iilbr9t5eiqtUlqwTOBzcfgr15qGWYbXdV9pAjC/GxmHrAHFIg0ADkzqqhZ51xXi1RB334KqvPAEgM7ZuqoJJaKiHBt1wgPo5Qg3jIPGHIbNsXxVTWXgDywO9KRTzmRpd6XPGBcA97hkJ2ZzYigP2C/Xm3xrjVnAh+UD/rEoTWWyo7J9h5iWlKLF54HjBRBJxdJlqCI1o0IwnXNAO/F8pP5TwMnZpNolKXS1sEz5aFm1L7EurnARrxKXN4dE2GtqhvH10M1fM/8mc+ngdHMFLIlgfTo/WWi3FXtD3mAaGnzgNkcaN+kmW2IsnVT2C94fz2LApoH7PiFzXETjkDqG5TS0VFi0tKsmafIBGbHOrm5YWuVSIHeR3rPN4QKivpjzSeCm2tlQ1BiP9SGyBwF7qkWoJTOA4ZkJgymtdNGBKnoPZWYQ3q4idUzgTG2w2ZYCVU35O9yEyNOU7OyrwieB6YJwjMVRq/V+lXdjsOiC6ANppALHOyqkelck720v03VjXpMqkAbmwkcaXbapUS8PAIGR06HRrCiEGKZB4weEJNEtb8xsl3Yq7nYDIXwMLmMPGCnihPVW98ginATZnstFyz5hIjNA0aWXPERvstpakJVUtqjpJG47mVtLvCe+uB7sE8LQKX4pGGROvLxQTKngWH+Q2q5XINqPM1UVd30xxcuoyrzgGn9CKTBG0UQ5k9TiNE11kYsjTETmES6JgGfIgjNakYnSd8j7+nUbS6wspcVvnq7aVq404wmJ7GhX31PJjACdVMPQhus5LCV62Y6AcHlif2WTOB02DFtjdxEReNzSSZqLTHep/U4Dxw14V+TKjgkD+Z79X838R5j5gDz/yddZmsKTSH44N9ugq7kuIlPsX0auFL2elDOUNr3njhqzZot29eazwPLRJAzuDwUM0JRJJzOSfmeL6d5GlicZvDM8tLMoUznQRT78uigHbqAZwJHZe+w7UX0Mc4XSiwgIJsryVx92dLzwHC+vIM/quYWUGuIhOYSpQqmbb9/KsbTwKGxJMwuGuyrC2A5+ZUq2HRGlgmMpaqk2zW37HcNZEiqZL1RjNOHLT0NfFQ0PjqgBNIljWjupgJ/aH7YFJ+29DQw/8TQucIH/yOWCpexuupsyOWzsoAhNAlUzams1plpegqdypFFX2fH54E1hWjqjtjx9z29tLpSUt077N6SC7wXoSlcY+SH5CLV3Y46LdWB/vG55rPAYn4SOGicPuhyhdWoI6SCtw9MX+V5wJrlqvNS1CrzVVc+DOq7VurUjy4XOPoa2DRNzG7slSy/DqfGrTEiGNpMYN26oQUrdZ/JXWqsSiarMza1LZnAvqwa9QPT+ZemlymLSLBr9TZZOcCHTESjY0H0c3ifetATdS9oIrc/nOZ5YMpZSn5RB4zp/k86zR83Enu/hTYT2BaVDyvX/HYudEIK88N1asr3z+s6Z4Fdp7RpFlSVaSTFvlHdiASxbl1lAh89vlI286ZqYs1EME1xQ1KM1ZIH/M4lWrBshc70bYhJNm8avB99mwcsv68rN45QfHbvuxa6c8LHX1+K8USwZoNN3asv64qaJlRyWxMMo6MxzwTuWBjtBhhCWos/3hGU9dMoLx848fxFJ7ay4YP0Ep2I7PrTpccTwTPG6p7uumiSSXrL6+nccPRcYN1xlZ96yl3qypzcjUui+PbN/KeByWcUe6UhlbhOvW++qEerU3/Ock8D/y54/8A/8A/8A//AP/APfB74L/+mH/GM7KM5AAAAAElFTkSuQmCC">
+           </figure>
+
+           <div class="notice">
+               <h6 class="notice_header">
+!!!राष्ट्रिय परिचयपत्रको लागि आवेदन दिदा आवश्यक कागजातहरु !!!</h6>
+                <br>
+                <p class="notice_text">&#9658; नेपाली नागरिकताको सक्कल प्रमाणपत्र । (अनिवार्य)</p>
+                <p class="notice_text">&#9658; नागरिकताको प्रमाणपत्रमा जन्म मिति नखुलेको हकमा सो खुल्ने प्रमाणपत्र ।<br>(शैक्षिक योग्यता प्रमाणपत्र वा निवृत्तभरण अधिकारपत्र) </p>  
+                <p class="notice_text">&#9658; बसाईसराई गरेको हकमा सोको सक्कल प्रमाणपत्र ।</p>
+                <p class="notice_text">&#9658; विवाहितको हकमा नागरिकतामा पति वा पत्‍नीको नाम उल्लेख नभएमा विवाह <br>दर्ताको प्रमाणपत्र(सक्कल)।</p>
+                <p class="notice_text">&#9658; राहदानी लिएकाको हकमा सक्कल राहदानी । (सम्भव भए सम्म)</p>
+                <p class="notice_text">&#9658; एकल महिला वा विदुर पुरूषको हकमा मृत्यु दर्ता प्रमाणपत्र ।</p>
+           </div>
+
+        </div>
+			<br> <br>  
+                <div class="sign_wrapper">
+                    <div class="signature">
+                        ---------------------------- <br>
+                        <p class="verif_sign">रुजु गर्ने अधिकारीकाे दस्‍तखत</p>
+                    </div>
+                    <div class="signature_cus">
+                        -------------------- <br>
+                        <p class="signature_text">निवेदककाे दस्‍तखत</p>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </body>
+    <script src="js/receipt.js"></script>
+
+    </html> 
+
+    is this , which is the form we will download when we receive this , automatically download that form and open also 

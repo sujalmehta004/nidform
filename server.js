@@ -1,0 +1,104 @@
+'use strict';
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+const { applyCors } = require('./lib/donidcr-client');
+
+const otpSendHandler = require('./api/otp/send');
+const otpVerifyHandler = require('./api/otp/verify');
+const otpResetHandler = require('./api/otp/reset');
+const sessionCheckHandler = require('./api/session/check');
+const sessionImportHandler = require('./api/session/import');
+const formNewHandler = require('./api/form/new');
+const slotsHandler = require('./api/appointment/slots');
+const submitHandler = require('./api/submit');
+
+const ROOT_DIR = __dirname;
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+};
+
+const API_ROUTES = {
+  '/api/otp/send': otpSendHandler,
+  '/api/otp/verify': otpVerifyHandler,
+  '/api/otp/reset': otpResetHandler,
+  '/api/session/check': sessionCheckHandler,
+  '/api/session/import': sessionImportHandler,
+  '/api/form/new': formNewHandler,
+  '/api/appointment/slots': slotsHandler,
+  '/api/submit': submitHandler,
+};
+
+function serveStatic(req, res, pathname) {
+  const safePath = pathname === '/' ? '/index.html' : pathname;
+  const resolved = path.resolve(ROOT_DIR, `.${safePath}`);
+  if (!resolved.startsWith(ROOT_DIR + path.sep) && resolved !== path.join(ROOT_DIR, 'index.html')) {
+    res.statusCode = 403;
+    res.end('Forbidden');
+    return;
+  }
+
+  fs.readFile(resolved, (err, content) => {
+    if (err) {
+      res.statusCode = err.code === 'ENOENT' ? 404 : 500;
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.end(err.code === 'ENOENT' ? 'Not found' : 'Internal server error');
+      return;
+    }
+    const ext = path.extname(resolved).toLowerCase();
+    res.statusCode = 200;
+    res.setHeader('Content-Type', MIME_TYPES[ext] || 'application/octet-stream');
+    res.end(content);
+  });
+}
+
+function createAppServer() {
+  return http.createServer(async (req, res) => {
+    if (applyCors(req, res)) return;
+    const reqUrl = new URL(req.url, 'http://localhost');
+    const pathname = reqUrl.pathname;
+
+    const apiHandler = API_ROUTES[pathname];
+    if (apiHandler) {
+      try {
+        await apiHandler(req, res);
+      } catch (err) {
+        if (!res.headersSent) {
+          res.statusCode = 500;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(JSON.stringify({ ok: false, error: err.message || 'Server error' }));
+        }
+      }
+      return;
+    }
+
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.statusCode = 405;
+      res.end('Method not allowed');
+      return;
+    }
+
+    serveStatic(req, res, pathname);
+  });
+}
+
+if (require.main === module) {
+  const port = Number(process.env.PORT || 3000);
+  const server = createAppServer();
+  server.listen(port, () => {
+    console.log(`NID Pre-Enrollment Portal listening on http://localhost:${port}`);
+  });
+}
+
+module.exports = { createAppServer };

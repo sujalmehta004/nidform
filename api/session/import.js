@@ -1,0 +1,65 @@
+'use strict';
+
+const {
+  applyCors,
+  parseSessionInput,
+  attachSessionCookie,
+  clearSessionCookie,
+  verifySessionAlive,
+  formatCookieHeader,
+  readJsonBody,
+  sendJson,
+} = require('../../lib/donidcr-client');
+
+module.exports = async function handler(req, res) {
+  if (applyCors(req, res)) return;
+  if (req.method !== 'POST') {
+    return sendJson(res, 405, { ok: false, error: 'Method not allowed' });
+  }
+
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    return sendJson(res, 400, { ok: false, error: err.message });
+  }
+
+  const rawInput = body.sessionToken || body.cookieString || body.token || '';
+  const jar = parseSessionInput(rawInput);
+
+  if (!jar.JSESSIONID && !Object.keys(jar).length) {
+    return sendJson(res, 400, {
+      ok: false,
+      error: 'Please paste a valid Session Token or Cookie string (e.g. JSESSIONID=...; SERVERID=...).',
+    });
+  }
+
+  try {
+    const result = await verifySessionAlive(jar);
+    if (!result.alive) {
+      clearSessionCookie(res, req);
+      return sendJson(res, 401, {
+        ok: false,
+        alive: false,
+        error: 'The imported session/cookie is expired or invalid on the NID portal.',
+      });
+    }
+
+    const token = attachSessionCookie(res, result.jar, req);
+    return sendJson(res, 200, {
+      ok: true,
+      alive: true,
+      sessionToken: token,
+      cookieString: formatCookieHeader(result.jar),
+      jsessionId: result.jar.JSESSIONID || '',
+      serverId: result.jar.SERVERID || '',
+      message: 'Session synced and verified live with NID portal!',
+    });
+  } catch (err) {
+    return sendJson(res, 502, {
+      ok: false,
+      error: `Failed verifying imported session: ${err.message}`,
+    });
+  }
+};
+
