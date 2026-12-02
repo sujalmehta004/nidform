@@ -1856,6 +1856,7 @@
   // ==================== STEPPER & NAVIGATION ====================
   function goToStep(targetIdx) {
     if (targetIdx < 0 || targetIdx >= tabs.length) return;
+    if (targetIdx !== currentStep) saveDraft(true, true);
     currentStep = targetIdx;
     if (targetIdx > maxVisitedStep) maxVisitedStep = targetIdx;
 
@@ -1921,7 +1922,6 @@
   function setupNavigation() {
     $('nextBtn').addEventListener('click', () => {
       if (!validateStep(currentStep)) return;
-      saveDraft(true);
       goToStep(currentStep + 1);
     });
 
@@ -2028,7 +2028,7 @@
     return payload;
   }
 
-  async function handleSubmit() {
+  async function handleSubmit(referenceRetryUsed = false) {
     if ($('declarationCheck')) $('declarationCheck').checked = true;
 
     const submitBtn = $('submitBtn');
@@ -2038,22 +2038,72 @@
 
     try {
       const payload = collectSubmissionPayload();
-      const resp = await apiFetch('/api/submit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      const data = await resp.json();
+      let data;
+      let retriedWithNewReference = referenceRetryUsed;
 
-      if (resp.status === 401) {
-        triggerAutoOtpOnExpiry(
-          data.error || 'Session expired — OTP is being sent automatically before submission.',
-          () => handleSubmit()
-        );
-        return;
+      while (true) {
+        const resp = await apiFetch('/api/submit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        data = await resp.json();
+
+        if (resp.status === 401) {
+          triggerAutoOtpOnExpiry(
+            data.error || 'Session expired — OTP is being sent automatically before submission.',
+            () => handleSubmit(retriedWithNewReference)
+          );
+          return;
+        }
+
+        if (resp.ok && data.ok) break;
+
+        if (
+          !retriedWithNewReference &&
+          data.error === 'Portal did not redirect to receipt generation. Check required fields or slot availability and try again.'
+        ) {
+          showToast('Requesting a fresh reference number; keeping your form details unchanged...');
+          const referenceResult = await requestNewEnrollmentReference();
+
+          if (referenceResult.status === 401) {
+            triggerAutoOtpOnExpiry(
+              referenceResult.data.error || 'Session expired — verify OTP to request a fresh reference.',
+              () => handleSubmit(retriedWithNewReference)
+            );
+            return;
+          }
+
+          if (!referenceResult.ok || !referenceResult.data.ok || !referenceResult.data.requestNumber) {
+            data = {
+              error: referenceResult.data.error || 'Could not obtain a new reference number. Your draft is saved.'
+            };
+            break;
+          }
+
+          if (Array.isArray(referenceResult.data.holidays)) {
+            addPortalHolidays(referenceResult.data.holidays);
+          }
+          if (referenceResult.data.sessionToken || referenceResult.data.cookieString) {
+            setPortalVerified(true, {
+              sessionToken: referenceResult.data.sessionToken || portalSession.sessionToken,
+              cookieString: referenceResult.data.cookieString || portalSession.cookieString
+            });
+          }
+
+          payload.requestNumber = referenceResult.data.requestNumber;
+          $('requestNumber').value = referenceResult.data.requestNumber;
+          saveDraft(true, true);
+          retriedWithNewReference = true;
+          submitBtn.textContent = 'Retrying with New Reference...';
+          showToast(`Retrying submission with new reference ${referenceResult.data.requestNumber}...`);
+          continue;
+        }
+
+        break;
       }
 
-      if (!resp.ok || !data.ok) {
+      if (!data.ok) {
         if (data.isHoliday) {
           addPortalHolidays([$('appointmentDate').value, payload.appointmentDate]);
         }
@@ -2091,7 +2141,7 @@
   }
 
   // ==================== DRAFT SAVE / LOAD ====================
-  function saveDraft(silent = false) {
+  function saveDraft(silent = false, autoSaveRecord = false) {
     const form = $('regForm');
     const data = {};
     Array.from(form.elements).forEach((el) => {
@@ -2104,10 +2154,15 @@
     });
     data._requestNumber = $('requestNumber').value;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-    // Only record an "In Progress" entry on the Dashboard when the user explicitly clicks Save as Draft
+    // Keep an in-progress Dashboard record at explicit save, step changes, and refreshes.
     if (!silent) {
       upsertStudioRecord('draft', { formData: data, explicitSave: true });
       showToast(`Saved as Draft (In Progress) · Ref ${$('requestNumber').value}`);
+    } else if (autoSaveRecord && hasMeaningfulFormData(data)) {
+      const existing = loadStudioRecords().find((record) => record.requestNumber === data._requestNumber);
+      if (!existing || existing.status !== 'submitted' || editingContext) {
+        upsertStudioRecord('draft', { formData: data });
+      }
     }
   }
 
@@ -3485,7 +3540,14 @@
       if (e.target.classList.contains('is-invalid')) {
         clearFieldError(e.target);
       }
+      saveDraft(true);
     });
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r') {
+        saveDraft(true, true);
+      }
+    });
+    window.addEventListener('beforeunload', () => saveDraft(true, true));
 
     $('copyRequestBtn').addEventListener('click', () => {
       const val = $('requestNumber').value;

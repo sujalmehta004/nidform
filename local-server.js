@@ -1,5 +1,6 @@
 'use strict';
 
+// Local development server; Vercel deploys the api/ handlers independently.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
