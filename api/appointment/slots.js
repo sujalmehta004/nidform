@@ -2,7 +2,7 @@
 
 const {
   applyCors,
-  getSessionJarFromReq,
+  resolveSessionJar,
   attachSessionCookie,
   upstreamFetch,
   readJsonBody,
@@ -41,7 +41,7 @@ module.exports = async function handler(req, res) {
     return sendJson(res, 400, { ok: false, error: 'locationCode is required.' });
   }
 
-  let jar = getSessionJarFromReq(req);
+  let { jar } = await resolveSessionJar(req);
   if (!Object.keys(jar).length) {
     return sendJson(res, 401, {
       ok: false,

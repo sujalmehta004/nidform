@@ -10,6 +10,7 @@ const {
   extractFormMetadataFromHtml,
   formatCookieHeader,
 } = require('../../lib/donidcr-client');
+const { savePortalSessionToDb } = require('../../lib/mongo');
 
 module.exports = async function handler(req, res) {
   if (applyCors(req, res)) return;
@@ -139,6 +140,17 @@ module.exports = async function handler(req, res) {
 
     const meta = extractFormMetadataFromHtml(formHtml);
     const token = attachSessionCookie(res, jar, req);
+    const cookieString = formatCookieHeader(jar);
+    const mobileNumber = String(body.mobileNumber || '').replace(/\D/g, '');
+
+    await savePortalSessionToDb({
+      verified: true,
+      mobileNumber,
+      sessionToken: token,
+      cookieString,
+      cookies: jar,
+      holidays: meta.holidays,
+    });
 
     return sendJson(res, 200, {
       ok: true,
@@ -148,7 +160,7 @@ module.exports = async function handler(req, res) {
       holidayEndpoint: meta.holidayEndpoint,
       locations: meta.locations,
       sessionToken: token,
-      cookieString: formatCookieHeader(jar),
+      cookieString,
       message: meta.requestNumber
         ? `Portal session active (Reference: ${meta.requestNumber}).`
         : 'Portal session active.',

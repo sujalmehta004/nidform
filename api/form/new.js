@@ -2,7 +2,7 @@
 
 const {
   applyCors,
-  getSessionJarFromReq,
+  resolveSessionJar,
   attachSessionCookie,
   upstreamFetch,
   sendJson,
@@ -16,7 +16,7 @@ module.exports = async function handler(req, res) {
     return sendJson(res, 405, { ok: false, error: 'Method not allowed' });
   }
 
-  let jar = getSessionJarFromReq(req);
+  let { jar } = await resolveSessionJar(req);
   if (!Object.keys(jar).length) {
     return sendJson(res, 401, {
       ok: false,

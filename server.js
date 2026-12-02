@@ -14,6 +14,8 @@ const sessionImportHandler = require('./api/session/import');
 const formNewHandler = require('./api/form/new');
 const slotsHandler = require('./api/appointment/slots');
 const submitHandler = require('./api/submit');
+const dbRecordsHandler = require('./api/db/records');
+const dbPrefsHandler = require('./api/db/prefs');
 
 const ROOT_DIR = __dirname;
 
@@ -38,6 +40,8 @@ const API_ROUTES = {
   '/api/form/new': formNewHandler,
   '/api/appointment/slots': slotsHandler,
   '/api/submit': submitHandler,
+  '/api/db/records': dbRecordsHandler,
+  '/api/db/prefs': dbPrefsHandler,
 };
 
 function serveStatic(req, res, pathname) {

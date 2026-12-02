@@ -10,6 +10,7 @@ const {
   readJsonBody,
   sendJson,
 } = require('../../lib/donidcr-client');
+const { savePortalSessionToDb } = require('../../lib/mongo');
 
 module.exports = async function handler(req, res) {
   if (applyCors(req, res)) return;
@@ -46,11 +47,18 @@ module.exports = async function handler(req, res) {
     }
 
     const token = attachSessionCookie(res, result.jar, req);
+    const cookieString = formatCookieHeader(result.jar);
+    await savePortalSessionToDb({
+      verified: true,
+      sessionToken: token,
+      cookieString,
+      cookies: result.jar,
+    });
     return sendJson(res, 200, {
       ok: true,
       alive: true,
       sessionToken: token,
-      cookieString: formatCookieHeader(result.jar),
+      cookieString,
       jsessionId: result.jar.JSESSIONID || '',
       serverId: result.jar.SERVERID || '',
       message: 'Session synced and verified live with NID portal!',

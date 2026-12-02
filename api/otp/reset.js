@@ -7,6 +7,7 @@ const {
   upstreamFetch,
   sendJson,
 } = require('../../lib/donidcr-client');
+const { savePortalSessionToDb } = require('../../lib/mongo');
 
 module.exports = async function handler(req, res) {
   if (applyCors(req, res)) return;
@@ -25,6 +26,7 @@ module.exports = async function handler(req, res) {
   }
 
   clearSessionCookie(res, req);
+  await savePortalSessionToDb({ verified: false, mobileNumber: '', sessionToken: '', cookieString: '', cookies: {} });
   return sendJson(res, 200, {
     ok: true,
     cleared: true,

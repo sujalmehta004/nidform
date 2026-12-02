@@ -1,11 +1,13 @@
 <!DOCTYPE html>
 <html lang="en" dir="ltr">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>International Digital Photo Studio — NID Form</title>
   <link rel="stylesheet" href="css/styles.css" />
 </head>
+
 <body>
   <!-- Sticky Top Bar: Brand + Controls + Stepper -->
   <div class="subbar">
@@ -20,41 +22,22 @@
         </div>
 
         <div class="meta-right">
-          <label class="toggle-chip" title="Turn on only if typing English phonetics to convert to Nepali Unicode">
+          <label class="toggle-chip hidden"
+            title="Turn on only if typing English phonetics to convert to Nepali Unicode">
             <input type="checkbox" id="romanizedToggle" />
             <span class="toggle-track"></span>
             <span class="toggle-text">Romanized → नेपाली</span>
           </label>
-          <div class="request-pill">
-            <span class="request-label">Reference No.</span>
-            <input
-              type="text"
-              id="requestNumber"
-              name="requestNumber"
-              class="request-input"
-              value="5164574577883"
-              readonly
-              aria-label="Reference Number"
-            />
-            <button type="button" class="icon-btn" id="copyRequestBtn" title="Copy Reference Number" tabindex="-1">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-              </svg>
-            </button>
-          </div>
-          <button type="button" class="btn-chip btn-chip-portal" id="toggleDashboardBtn" title="Switch between Dashboard and Form Editor">
-            <span>📊 Dashboard</span>
+          <button type="button" class="btn-chip btn-nav-action btn-chip-primary hidden" id="dashNewFormBtn" title="Start a new NID application">
+            <span>+ New Enrollment</span>
+          </button>
+          <button type="button" class="btn-chip btn-nav-action" id="toggleDashboardBtn" title="Open Studio Dashboard">
+            <span>Dashboard</span>
             <span class="dash-count-pill" id="dashboardBadge">0</span>
           </button>
-          <button type="button" class="btn-chip btn-chip-portal" id="portalAuthBtn" title="Verify Mobile OTP with enrollment.donidcr.gov.np">
+          <button type="button" class="btn-chip btn-chip-portal" id="portalAuthBtn" title="Portal OTP Session">
             <span class="portal-dot" id="portalDot"></span>
-            <span id="portalAuthLabel">Checking...</span>
-          </button>
-          <button type="button" class="btn-chip btn-chip-accent" id="fillDummyBtn" title="Fill all form steps with sample data">
-            Fill Data
-          </button>
-          <button type="button" class="btn-chip" id="refreshFormBtn" title="Clear and reset the form">
-            ↻ Refresh
+            <span id="portalAuthLabel">...</span>
           </button>
         </div>
       </div>
@@ -108,119 +91,84 @@
   <main class="container main-content">
     <!-- ==================== STUDIO DASHBOARD ==================== -->
     <section id="dashboardView" class="dashboard-view hidden" aria-label="Studio Dashboard">
-      <div class="dash-hero">
-        <div>
-          <h2 class="dash-title">NID Pre-Enrollment Dashboard</h2>
-          <p class="dash-subtitle">Manage draft &amp; submitted enrollments, share live sessions across PCs, and re-edit records with fresh reference numbers.</p>
-        </div>
-        <div class="dash-hero-actions">
-          <input type="search" id="dashboardSearchInput" class="form-control dash-search" placeholder="Search name, ref no., mobile, citizenship..." />
-          <button type="button" class="btn-outline" id="dashGoFormBtn">Back to Form</button>
-          <button type="button" class="btn-primary" id="dashNewFormBtn">+ New Enrollment</button>
-        </div>
-      </div>
-
-      <div class="dash-stats-grid">
-        <div class="dash-stat-card stat-session">
-          <span class="stat-label">Portal Session</span>
-          <strong class="stat-value" id="dashSessionState">Checking...</strong>
-          <span class="stat-meta" id="dashSessionMobile">Not connected</span>
+      <div id="dashStatsGrid" class="dash-stats-grid dash-stats-3">
+        <div class="dash-stat-card stat-office">
+          <span class="stat-label">Total Applications</span>
+          <strong class="stat-value" id="dashTotalCount">0</strong>
+          <span class="stat-meta">Saved in workspace</span>
         </div>
         <div class="dash-stat-card stat-draft">
-          <span class="stat-label">Draft Forms</span>
+          <span class="stat-label">In Progress</span>
           <strong class="stat-value" id="dashDraftCount">0</strong>
-          <span class="stat-meta">Saved locally at top</span>
+          <span class="stat-meta">Saved drafts at top</span>
         </div>
         <div class="dash-stat-card stat-submitted">
-          <span class="stat-label">Filled / Submitted</span>
+          <span class="stat-label">Done</span>
           <strong class="stat-value" id="dashSubmittedCount">0</strong>
-          <span class="stat-meta">Stored for reuse &amp; receipts</span>
-        </div>
-        <div class="dash-stat-card stat-office">
-          <span class="stat-label">Default Center</span>
-          <strong class="stat-value">DAO Sunsari</strong>
-          <span class="stat-meta">Code: 114000A</span>
+          <span class="stat-meta">Submitted &amp; printable</span>
         </div>
       </div>
 
-      <!-- Cross-PC Live Session & Token Sync -->
-      <div class="form-card theme-indigo dash-sync-card">
-        <div class="card-header">
-          <div>
-            <h3>Live Session Token &amp; Multi-PC Cookie Sync</h3>
-            <p class="card-desc">Copy this session token/cookie to another PC or paste one from another browser to continue using the same live portal session.</p>
-          </div>
-          <div class="dash-sync-head-actions">
-            <button type="button" class="btn-chip btn-chip-dark" id="recheckSessionBtn">↻ Check Live Status</button>
-          </div>
+      <!-- Hidden Multi-PC Sync UI (kept hidden while token/cookies persist silently for future DB integration) -->
+      <div class="hidden" aria-hidden="true">
+        <input type="text" id="sessionTokenDisplay" readonly />
+        <button type="button" id="copySessionTokenBtn"></button>
+        <button type="button" id="copyCookieStringBtn"></button>
+        <input type="text" id="importSessionInput" />
+        <button type="button" id="importSessionBtn"></button>
+      </div>
+
+      <!-- Dashboard Search & Nepali BS Date Filter / Sort Bar -->
+      <div class="dash-filter-bar">
+        <div class="dash-status-tabs" id="dashStatusTabs" role="tablist" aria-label="Filter by status">
+          <button type="button" class="dash-tab active" data-status-filter="all">All <span
+              id="dashTabAllCount">0</span></button>
+          <button type="button" class="dash-tab" data-status-filter="draft">In Progress <span
+              id="draftBadgeCount">0</span></button>
+          <button type="button" class="dash-tab" data-status-filter="submitted">Done <span
+              id="submittedBadgeCount">0</span></button>
         </div>
-        <div class="card-body dash-sync-grid">
-          <div class="field-group">
-            <label for="sessionTokenDisplay"><span>Current Active Session Token / Cookie</span></label>
-            <div class="dash-inline-group">
-              <input type="text" id="sessionTokenDisplay" class="form-control mono-input" readonly placeholder="No active session token yet — verify OTP to generate" />
-              <button type="button" class="btn-secondary" id="copySessionTokenBtn">Copy Token</button>
-              <button type="button" class="btn-outline" id="copyCookieStringBtn">Copy Cookie</button>
-            </div>
+        <div class="dash-filter-search">
+          <label for="dashboardSearchInput"><span>Search</span></label>
+          <input type="search" id="dashboardSearchInput" class="form-control" placeholder="Name, Phone, DOB (BS/AD), Reference No., Citizenship..." />
+        </div>
+        <div class="dash-filter-date bs-calendar-field">
+          <label for="dashDateFilterBs"><span>Nepali Date (BS)</span></label>
+          <div class="dash-date-input-box">
+            <input type="text" id="dashDateFilterBs" class="form-control" maxlength="10" placeholder="२०८३-०८-१७"
+              autocomplete="off" />
+            <button type="button" id="dashDateFilterClearBtn" class="dash-date-inner-btn hidden"
+              title="Clear date filter">✕</button>
+            <button type="button" id="dashDateFilterCalBtn" class="dash-date-inner-btn" title="Pick BS Date">📅</button>
           </div>
-          <div class="field-group">
-            <label for="importSessionInput"><span>Use Session Token or Cookie from Another PC</span></label>
-            <div class="dash-inline-group">
-              <input type="text" id="importSessionInput" class="form-control mono-input" placeholder="Paste Session Token or JSESSIONID=...; SERVERID=..." />
-              <button type="button" class="btn-primary" id="importSessionBtn">Connect &amp; Verify</button>
-            </div>
-          </div>
+          <div id="dashBsCalendarPopup" class="bs-calendar-popup hidden" role="dialog"
+            aria-label="Dashboard Nepali BS Calendar Filter"></div>
+        </div>
+        <div class="dash-filter-sort">
+          <label for="dashSortSelect"><span>Sort</span></label>
+          <select id="dashSortSelect" class="form-control">
+            <option value="recent">In Progress First</option>
+            <option value="dateDesc">BS Date: New → Old</option>
+            <option value="dateAsc">BS Date: Old → New</option>
+          </select>
         </div>
       </div>
 
-      <!-- Draft Forms Table (Top) -->
-      <div class="form-card theme-amber dash-table-card">
-        <div class="card-header">
-          <div>
-            <h3>Draft Forms <span class="badge-count" id="draftBadgeCount">0</span></h3>
-            <p class="card-desc">Unfinished drafts saved in progress. Click Edit to request a fresh reference number or resume editing.</p>
-          </div>
-        </div>
-        <div class="card-body table-responsive">
-          <table class="dash-table">
+      <!-- Unified Clean Records Table (In Progress at Top, Done Below) -->
+      <div class="dash-table-shell">
+        <div class="table-responsive">
+          <table class="dash-table dash-table-modern">
             <thead>
               <tr>
+                <th>Status</th>
                 <th>Reference No.</th>
-                <th>Applicant Name</th>
-                <th>Citizenship No.</th>
-                <th>Mobile / Call No.</th>
+                <th>Applicant</th>
+                <th>Phone</th>
                 <th>Appointment</th>
-                <th>Last Updated</th>
-                <th>Actions</th>
+                <th>Activity &amp; Actions</th>
               </tr>
             </thead>
-            <tbody id="draftRecordsBody"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- Filled / Submitted Forms Table (Below Drafts) -->
-      <div class="form-card theme-emerald dash-table-card">
-        <div class="card-header">
-          <div>
-            <h3>Filled &amp; Submitted Forms <span class="badge-count" id="submittedBadgeCount">0</span></h3>
-            <p class="card-desc">Completed submissions stored locally. Click Edit to open a new enrollment reference number pre-filled with previous details.</p>
-          </div>
-        </div>
-        <div class="card-body table-responsive">
-          <table class="dash-table">
-            <thead>
-              <tr>
-                <th>Reference No.</th>
-                <th>Applicant Name</th>
-                <th>Citizenship No.</th>
-                <th>Mobile / Call No.</th>
-                <th>Appointment</th>
-                <th>Submitted At</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody id="submittedRecordsBody"></tbody>
+            <tbody id="unifiedRecordsBody"></tbody>
           </table>
         </div>
       </div>
@@ -228,7 +176,9 @@
 
     <div id="validationBanner" class="alert-banner hidden" role="alert">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+        <circle cx="12" cy="12" r="10" />
+        <line x1="12" y1="8" x2="12" y2="12" />
+        <line x1="12" y1="16" x2="12.01" y2="16" />
       </svg>
       <div id="validationBannerText">Please complete all highlighted mandatory fields before continuing.</div>
     </div>
@@ -242,231 +192,261 @@
         <div class="step-two-col step1-grid">
           <!-- Main Applicant Data -->
           <div class="form-card theme-blue">
-          <div class="card-header">
-            <div>
-              <h3>Main Applicant Data</h3>
-              <p class="card-desc">Names must match your Citizenship Certificate (नागरिकता प्रमाणपत्र).</p>
-            </div>
-            <div class="card-head-actions">
-              <span class="lang-hint">Bilingual Entry</span>
-              <button type="button" class="btn-minimize" data-minimize-target="mainApplicantBody" title="Minimize / Expand" tabindex="-1">−</button>
-            </div>
-          </div>
-
-          <div class="card-body" id="mainApplicantBody">
-            <!-- Full Name (English) -->
-            <div class="field-pair three-col">
-              <div class="field-group">
-                <label for="firstName"><span>First Name <span class="req">*</span></span></label>
-                <input type="text" id="firstName" name="firstName" class="form-control english-caps single-word validation" placeholder="e.g. RAM" required />
-                <span class="field-error"></span>
+            <div class="card-header">
+              <div>
+                <h3>Main Applicant Data</h3>
+                <p class="card-desc">Names must match your Citizenship Certificate (नागरिकता प्रमाणपत्र).</p>
               </div>
-              <div class="field-group">
-                <label for="middleName"><span>Middle Name</span></label>
-                <input type="text" id="middleName" name="middleName" class="form-control english-caps single-word" maxlength="15" placeholder="e.g. BAHADUR (Optional)" />
-                <span class="field-error"></span>
-              </div>
-              <div class="field-group">
-                <label for="lastName"><span>Last Name <span class="req">*</span></span></label>
-                <input type="text" id="lastName" name="lastName" class="form-control english-caps surname-field validation" maxlength="25" placeholder="e.g. THAPA" required />
-                <span class="field-error"></span>
+              <div class="card-head-actions">
+                <span class="lang-hint">Bilingual Entry</span>
+                <button type="button" class="btn-minimize" data-minimize-target="mainApplicantBody"
+                  title="Minimize / Expand" tabindex="-1">−</button>
               </div>
             </div>
 
-            <!-- Full Name (Nepali) -->
-            <div class="field-pair three-col">
-              <div class="field-group">
-                <label for="firstNameLoc"><span>पहिलो नाम <span class="req">*</span></span></label>
-                <input type="text" id="firstNameLoc" name="firstNameLoc" class="form-control nepalify single-word validation" maxlength="15" placeholder="उदा. राम" required />
-                <span class="field-error"></span>
-              </div>
-              <div class="field-group">
-                <label for="middleNameLoc"><span>बीचको नाम</span></label>
-                <input type="text" id="middleNameLoc" name="middleNameLoc" class="form-control nepalify single-word" maxlength="15" placeholder="उदा. बहादुर (ऐच्छिक)" />
-                <span class="field-error"></span>
-              </div>
-              <div class="field-group">
-                <label for="lastNameLoc"><span>थर <span class="req">*</span></span></label>
-                <input type="text" id="lastNameLoc" name="lastNameLoc" class="form-control nepalify surname-field validation" maxlength="25" placeholder="उदा. थापा" required />
-                <span class="field-error"></span>
-              </div>
-            </div>
-
-            <!-- Date of Birth BS / AD & Birth Place -->
-            <div class="field-pair three-col">
-              <div class="field-group">
-                <label for="dobLoc"><span>जन्म मिति (BS) <span class="req">*</span></span></label>
-                <input type="text" id="dobLoc" name="dobLoc" class="form-control nepaliDate auto-date validation" placeholder="२०५५-०४-१५" maxlength="10" inputmode="numeric" required />
-                <span class="field-error"></span>
-              </div>
-              <div class="field-group">
-                <label for="dob"><span>Date of Birth (AD) <span class="req">*</span></span></label>
-                <div class="date-input-wrap">
-                  <input type="text" id="dob" name="dob" class="form-control adDate auto-date validation" placeholder="1998-07-31" maxlength="10" inputmode="numeric" required />
-                  <label class="date-picker-btn" title="Pick AD date from calendar">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
-                    </svg>
-                    <input type="date" id="dobPicker" class="native-date-proxy" tabindex="-1" aria-label="Pick Date of Birth (AD)" />
-                  </label>
-                </div>
-                <span class="field-error"></span>
-              </div>
-              <div class="field-group">
-                <label for="birthDistrictPlace">
-                  <span>जन्म स्थान / Birth Place <span class="req">*</span></span>
-                </label>
-                <select id="birthDistrictPlace" name="birthDistrictPlace" class="form-control searchable-select validation" required>
-                  <option value="">SELECT BIRTH PLACE</option>
-                </select>
-                <span class="field-error"></span>
-              </div>
-            </div>
-
-            <div class="field-pair hidden" id="birthDistrictPlaceOthersWrap">
-              <div class="field-group">
-                <label for="birthDistrictPlaceOtherInput">
-                  <span>अन्य जन्म स्थान / Other Birth Place <span class="req">*</span></span>
-                </label>
-                <input type="text" id="birthDistrictPlaceOtherInput" name="birthDistrictPlaceOthers" class="form-control english-caps" placeholder="ENTER COUNTRY OR PLACE OF BIRTH" />
-                <span class="field-error"></span>
-              </div>
-            </div>
-
-            <div class="section-divider"><span>Citizenship Certificate Details · नागरिकता विवरण</span></div>
-
-            <div class="field-pair four-col">
-              <div class="field-group">
-                <label for="ccType">
-                  <span>नागरिकताको किसिम / Citizenship Type <span class="req">*</span></span>
-                </label>
-                <select id="ccType" name="ccType" class="form-control searchable-select validation" required>
-                  <option value="">SELECT CC TYPE</option>
-                  <option value="1">Citizenship by Descent / वंशज</option>
-                  <option value="2">Naturalized Citizenship / अङ्गिकृत</option>
-                  <option value="3">Naturalized Citizenship by Marriage / वैवाहिक अङ्गिकृत</option>
-                  <option value="4">Citizenship by Birth / जन्मको आधारमा</option>
-                  <option value="5">Citizenship at Birth / जन्मसिद्ध</option>
-                  <option value="6">Honorary Citizenship / सम्मानार्थ</option>
-                </select>
-                <span class="field-error"></span>
-              </div>
-              <div class="field-group">
-                <label for="ccNumberLoc">
-                  <span>नागरिकता नं. / Citizenship No. <span class="req">*</span></span>
-                </label>
-                <input type="text" id="ccNumberLoc" name="ccNumberLoc" class="form-control nepalify nepali-digits validation" placeholder="२७-०१-७५-१२३४५" required />
-                <span class="field-error"></span>
-              </div>
-              <div class="field-group">
-                <label for="ccIssuingDistrict">
-                  <span>जारी जिल्ला / Issuing District <span class="req">*</span></span>
-                </label>
-                <select id="ccIssuingDistrict" name="ccIssuingDistrict" class="form-control searchable-select validation" required>
-                  <option value="">SELECT DISTRICT</option>
-                </select>
-                <span class="field-error"></span>
-              </div>
-              <div class="field-group">
-                <label for="ccIssuingDateLoc"><span>जारी मिति (BS) / Issue Date <span class="req">*</span></span></label>
-                <input type="text" id="ccIssuingDateLoc" name="ccIssuingDateLoc" class="form-control nepaliDate auto-date validation" placeholder="२०७५-०६-१०" maxlength="10" inputmode="numeric" required />
-                <span class="field-error"></span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Additional Information -->
-        <div class="form-card theme-indigo">
-          <div class="card-header">
-            <div>
-              <h3>Additional Information</h3>
-              <p class="card-desc">Demographic &amp; personal status.</p>
-            </div>
-            <button type="button" class="btn-minimize" data-minimize-target="additionalInfoBody" title="Minimize / Expand" tabindex="-1">−</button>
-          </div>
-
-          <div class="card-body" id="additionalInfoBody">
-            <div class="field-pair one-col">
-              <div class="field-group">
-                <label for="gender"><span>लिंग / Gender <span class="req">*</span></span></label>
-                <select id="gender" name="gender" class="form-control searchable-select validation" required>
-                  <option value="">SELECT GENDER</option>
-                  <option value="M">Male / पुरुष</option>
-                  <option value="F">Female / महिला</option>
-                  <option value="O">Others / अन्य</option>
-                </select>
-                <span class="field-error"></span>
-              </div>
-
-              <div class="field-group">
-                <label for="maritalStatus"><span>वैवाहिक स्थिती / Marital Status <span class="req">*</span></span></label>
-                <select id="maritalStatus" name="maritalStatus" class="form-control searchable-select validation" required>
-                  <option value="">SELECT MARITAL STATUS</option>
-                  <option value="1">Married / विवाहित</option>
-                  <option value="2">Single / अविवाहित</option>
-                  <option value="3">Widowed / एकल महिला</option>
-                  <option value="4">Divorced / सम्बन्ध विच्छेद</option>
-                  <option value="5">Widower / विदुर</option>
-                </select>
-                <span class="field-error"></span>
-              </div>
-
-              <div class="field-group">
-                <label for="fatherStatus"><span>पितृत्वको स्थिती / Father Status <span class="req">*</span></span></label>
-                <select id="fatherStatus" name="fatherStatus" class="form-control searchable-select validation" required>
-                  <option value="">SELECT FATHER STATUS</option>
-                  <option value="1" selected>KNOWN</option>
-                  <option value="2">UNKNOWN</option>
-                </select>
-                <span class="field-error"></span>
-              </div>
-            </div>
-
-            <div id="optionalAdditionalFields" class="hidden">
+            <div class="card-body" id="mainApplicantBody">
+              <!-- Full Name (English) -->
               <div class="field-pair three-col">
                 <div class="field-group">
-                  <label for="educationLevel"><span>शैक्षिक योग्यता / Education Level</span></label>
-                  <select id="educationLevel" name="educationLevel" class="form-control searchable-select">
-                    <option value="">SELECT EDUCATION</option>
-                  </select>
+                  <label for="firstName"><span>First Name <span class="req">*</span></span></label>
+                  <input type="text" id="firstName" name="firstName"
+                    class="form-control english-caps single-word validation" placeholder="e.g. RAM" required />
+                  <span class="field-error"></span>
                 </div>
                 <div class="field-group">
-                  <label for="profession"><span>व्यवसाय / Profession</span></label>
-                  <select id="profession" name="profession" class="form-control searchable-select">
-                    <option value="">SELECT PROFESSION</option>
-                  </select>
+                  <label for="middleName"><span>Middle Name</span></label>
+                  <input type="text" id="middleName" name="middleName" class="form-control english-caps single-word"
+                    maxlength="15" placeholder="e.g. BAHADUR (Optional)" />
+                  <span class="field-error"></span>
                 </div>
                 <div class="field-group">
-                  <label for="religion"><span>धर्म / Religion</span></label>
-                  <select id="religion" name="religion" class="form-control searchable-select">
-                    <option value="">SELECT RELIGION</option>
-                  </select>
+                  <label for="lastName"><span>Last Name <span class="req">*</span></span></label>
+                  <input type="text" id="lastName" name="lastName"
+                    class="form-control english-caps surname-field validation" maxlength="25" placeholder="e.g. THAPA"
+                    required />
+                  <span class="field-error"></span>
                 </div>
               </div>
 
-              <div class="field-pair three-col ccPrev" id="prevNatSection">
+              <!-- Full Name (Nepali) -->
+              <div class="field-pair three-col">
                 <div class="field-group">
-                  <label for="caste"><span>जात/ जाति / Caste / Ethnicity</span></label>
-                  <select id="caste" name="caste" class="form-control searchable-select">
-                    <option value="">SELECT CASTE</option>
-                  </select>
+                  <label for="firstNameLoc"><span>पहिलो नाम <span class="req">*</span></span></label>
+                  <input type="text" id="firstNameLoc" name="firstNameLoc"
+                    class="form-control nepalify single-word validation" maxlength="15" placeholder="उदा. राम"
+                    required />
+                  <span class="field-error"></span>
                 </div>
                 <div class="field-group">
-                  <label for="ccPrevNatCountry"><span>पहिलेको राष्ट्रियता / Previous Nationality</span></label>
-                  <select id="ccPrevNatCountry" name="ccPrevNatCountry" class="form-control searchable-select">
-                    <option value="">SELECT COUNTRY (If applicable)</option>
-                  </select>
-                  <span class="field-hint">Only if you previously held another citizenship.</span>
+                  <label for="middleNameLoc"><span>बीचको नाम</span></label>
+                  <input type="text" id="middleNameLoc" name="middleNameLoc" class="form-control nepalify single-word"
+                    maxlength="15" placeholder="उदा. बहादुर (ऐच्छिक)" />
+                  <span class="field-error"></span>
                 </div>
                 <div class="field-group">
-                  <label for="ccPrevNatRevocationDate"><span>त्याग मिति (ई.स) / Revocation Date (AD)</span></label>
-                  <input type="text" id="ccPrevNatRevocationDate" name="ccPrevNatRevocationDate" class="form-control auto-date" placeholder="YYYY-MM-DD" maxlength="10" inputmode="numeric" />
+                  <label for="lastNameLoc"><span>थर <span class="req">*</span></span></label>
+                  <input type="text" id="lastNameLoc" name="lastNameLoc"
+                    class="form-control nepalify surname-field validation" maxlength="25" placeholder="उदा. थापा"
+                    required />
+                  <span class="field-error"></span>
+                </div>
+              </div>
+
+              <!-- Date of Birth BS / AD & Birth Place -->
+              <div class="field-pair three-col">
+                <div class="field-group">
+                  <label for="dobLoc"><span>जन्म मिति (BS) <span class="req">*</span></span></label>
+                  <input type="text" id="dobLoc" name="dobLoc" class="form-control nepaliDate auto-date validation"
+                    placeholder="२०५५-०४-१५" maxlength="10" inputmode="numeric" required />
+                  <span class="field-error"></span>
+                </div>
+                <div class="field-group">
+                  <label for="dob"><span>Date of Birth (AD) <span class="req">*</span></span></label>
+                  <div class="date-input-wrap">
+                    <input type="text" id="dob" name="dob" class="form-control adDate auto-date validation"
+                      placeholder="1998-07-31" maxlength="10" inputmode="numeric" required />
+                    <label class="date-picker-btn" title="Pick AD date from calendar">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2">
+                        <rect x="3" y="4" width="18" height="18" rx="2" />
+                        <line x1="16" y1="2" x2="16" y2="6" />
+                        <line x1="8" y1="2" x2="8" y2="6" />
+                        <line x1="3" y1="10" x2="21" y2="10" />
+                      </svg>
+                      <input type="date" id="dobPicker" class="native-date-proxy" tabindex="-1"
+                        aria-label="Pick Date of Birth (AD)" />
+                    </label>
+                  </div>
+                  <span class="field-error"></span>
+                </div>
+                <div class="field-group">
+                  <label for="birthDistrictPlace">
+                    <span>जन्म स्थान / Birth Place <span class="req">*</span></span>
+                  </label>
+                  <select id="birthDistrictPlace" name="birthDistrictPlace"
+                    class="form-control searchable-select validation" required>
+                    <option value="">SELECT BIRTH PLACE</option>
+                  </select>
+                  <span class="field-error"></span>
+                </div>
+              </div>
+
+              <div class="field-pair hidden" id="birthDistrictPlaceOthersWrap">
+                <div class="field-group">
+                  <label for="birthDistrictPlaceOtherInput">
+                    <span>अन्य जन्म स्थान / Other Birth Place <span class="req">*</span></span>
+                  </label>
+                  <input type="text" id="birthDistrictPlaceOtherInput" name="birthDistrictPlaceOthers"
+                    class="form-control english-caps" placeholder="ENTER COUNTRY OR PLACE OF BIRTH" />
+                  <span class="field-error"></span>
+                </div>
+              </div>
+
+              <div class="section-divider"><span>Citizenship Certificate Details · नागरिकता विवरण</span></div>
+
+              <div class="field-pair four-col">
+                <div class="field-group">
+                  <label for="ccType">
+                    <span>नागरिकताको किसिम / Citizenship Type <span class="req">*</span></span>
+                  </label>
+                  <select id="ccType" name="ccType" class="form-control searchable-select validation" required>
+                    <option value="">SELECT CC TYPE</option>
+                    <option value="1">Citizenship by Descent / वंशज</option>
+                    <option value="2">Naturalized Citizenship / अङ्गिकृत</option>
+                    <option value="3">Naturalized Citizenship by Marriage / वैवाहिक अङ्गिकृत</option>
+                    <option value="4">Citizenship by Birth / जन्मको आधारमा</option>
+                    <option value="5">Citizenship at Birth / जन्मसिद्ध</option>
+                    <option value="6">Honorary Citizenship / सम्मानार्थ</option>
+                  </select>
+                  <span class="field-error"></span>
+                </div>
+                <div class="field-group">
+                  <label for="ccNumberLoc">
+                    <span>नागरिकता नं. / Citizenship No. <span class="req">*</span></span>
+                  </label>
+                  <input type="text" id="ccNumberLoc" name="ccNumberLoc"
+                    class="form-control nepalify nepali-digits validation" placeholder="२७-०१-७५-१२३४५" required />
+                  <span class="field-error"></span>
+                </div>
+                <div class="field-group">
+                  <label for="ccIssuingDistrict">
+                    <span>जारी जिल्ला / Issuing District <span class="req">*</span></span>
+                  </label>
+                  <select id="ccIssuingDistrict" name="ccIssuingDistrict"
+                    class="form-control searchable-select validation" required>
+                    <option value="">SELECT DISTRICT</option>
+                  </select>
+                  <span class="field-error"></span>
+                </div>
+                <div class="field-group">
+                  <label for="ccIssuingDateLoc"><span>जारी मिति (BS) / Issue Date <span
+                        class="req">*</span></span></label>
+                  <input type="text" id="ccIssuingDateLoc" name="ccIssuingDateLoc"
+                    class="form-control nepaliDate auto-date validation" placeholder="२०७५-०६-१०" maxlength="10"
+                    inputmode="numeric" required />
+                  <span class="field-error"></span>
                 </div>
               </div>
             </div>
           </div>
-        </div>
+
+          <!-- Additional Information -->
+          <div class="form-card theme-indigo">
+            <div class="card-header">
+              <div>
+                <h3>Additional Information</h3>
+                <p class="card-desc">Demographic &amp; personal status.</p>
+              </div>
+              <button type="button" class="btn-minimize" data-minimize-target="additionalInfoBody"
+                title="Minimize / Expand" tabindex="-1">−</button>
+            </div>
+
+            <div class="card-body" id="additionalInfoBody">
+              <div class="field-pair one-col">
+                <div class="field-group">
+                  <label for="gender"><span>लिंग / Gender <span class="req">*</span></span></label>
+                  <select id="gender" name="gender" class="form-control searchable-select validation" required>
+                    <option value="">SELECT GENDER</option>
+                    <option value="M">Male / पुरुष</option>
+                    <option value="F">Female / महिला</option>
+                    <option value="O">Others / अन्य</option>
+                  </select>
+                  <span class="field-error"></span>
+                </div>
+
+                <div class="field-group">
+                  <label for="maritalStatus"><span>वैवाहिक स्थिती / Marital Status <span
+                        class="req">*</span></span></label>
+                  <select id="maritalStatus" name="maritalStatus" class="form-control searchable-select validation"
+                    required>
+                    <option value="">SELECT MARITAL STATUS</option>
+                    <option value="1">Married / विवाहित</option>
+                    <option value="2">Single / अविवाहित</option>
+                    <option value="3">Widowed / एकल महिला</option>
+                    <option value="4">Divorced / सम्बन्ध विच्छेद</option>
+                    <option value="5">Widower / विदुर</option>
+                  </select>
+                  <span class="field-error"></span>
+                </div>
+
+                <div class="field-group">
+                  <label for="fatherStatus"><span>पितृत्वको स्थिती / Father Status <span
+                        class="req">*</span></span></label>
+                  <select id="fatherStatus" name="fatherStatus" class="form-control searchable-select validation"
+                    required>
+                    <option value="">SELECT FATHER STATUS</option>
+                    <option value="1" selected>KNOWN</option>
+                    <option value="2">UNKNOWN</option>
+                  </select>
+                  <span class="field-error"></span>
+                </div>
+              </div>
+
+              <div id="optionalAdditionalFields" class="hidden">
+                <div class="field-pair three-col">
+                  <div class="field-group">
+                    <label for="educationLevel"><span>शैक्षिक योग्यता / Education Level</span></label>
+                    <select id="educationLevel" name="educationLevel" class="form-control searchable-select">
+                      <option value="">SELECT EDUCATION</option>
+                    </select>
+                  </div>
+                  <div class="field-group">
+                    <label for="profession"><span>व्यवसाय / Profession</span></label>
+                    <select id="profession" name="profession" class="form-control searchable-select">
+                      <option value="">SELECT PROFESSION</option>
+                    </select>
+                  </div>
+                  <div class="field-group">
+                    <label for="religion"><span>धर्म / Religion</span></label>
+                    <select id="religion" name="religion" class="form-control searchable-select">
+                      <option value="">SELECT RELIGION</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="field-pair three-col ccPrev" id="prevNatSection">
+                  <div class="field-group">
+                    <label for="caste"><span>जात/ जाति / Caste / Ethnicity</span></label>
+                    <select id="caste" name="caste" class="form-control searchable-select">
+                      <option value="">SELECT CASTE</option>
+                    </select>
+                  </div>
+                  <div class="field-group">
+                    <label for="ccPrevNatCountry"><span>पहिलेको राष्ट्रियता / Previous Nationality</span></label>
+                    <select id="ccPrevNatCountry" name="ccPrevNatCountry" class="form-control searchable-select">
+                      <option value="">SELECT COUNTRY (If applicable)</option>
+                    </select>
+                    <span class="field-hint">Only if you previously held another citizenship.</span>
+                  </div>
+                  <div class="field-group">
+                    <label for="ccPrevNatRevocationDate"><span>त्याग मिति (ई.स) / Revocation Date (AD)</span></label>
+                    <input type="text" id="ccPrevNatRevocationDate" name="ccPrevNatRevocationDate"
+                      class="form-control auto-date" placeholder="YYYY-MM-DD" maxlength="10" inputmode="numeric" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -479,20 +459,23 @@
               <h3>Applicant's Permanent Address</h3>
               <p class="card-desc">Selecting a Province filters Districts and Local Levels automatically.</p>
             </div>
-            <button type="button" class="btn-minimize" data-minimize-target="permAddressBody" title="Minimize / Expand" tabindex="-1">−</button>
+            <button type="button" class="btn-minimize" data-minimize-target="permAddressBody" title="Minimize / Expand"
+              tabindex="-1">−</button>
           </div>
 
           <div class="card-body" id="permAddressBody">
             <div class="field-pair three-col">
               <div class="field-group">
                 <label for="mobilePhone"><span>मोबाईल नं. / Mobile No.</span></label>
-                <input type="tel" id="mobilePhone" name="mobilePhone" class="form-control" maxlength="10" placeholder="e.g. 98XXXXXXXX" />
+                <input type="tel" id="mobilePhone" name="mobilePhone" class="form-control" maxlength="10"
+                  placeholder="e.g. 98XXXXXXXX" />
                 <span class="field-hint">Own number (recommended for SMS appointment alerts).</span>
                 <span class="field-error"></span>
               </div>
               <div class="field-group">
                 <label for="secondaryPhone"><span>वैकल्पिक फोन नं. / Secondary Phone No. (For Call)</span></label>
-                <input type="tel" id="secondaryPhone" name="secondaryPhone" class="form-control" maxlength="15" placeholder="Secondary phone for call" />
+                <input type="tel" id="secondaryPhone" name="secondaryPhone" class="form-control" maxlength="15"
+                  placeholder="Secondary phone for call" />
                 <span class="field-hint">Kept locally for studio call follow-up only.</span>
                 <span class="field-error"></span>
               </div>
@@ -500,7 +483,8 @@
                 <label for="permWardLoc">
                   <span>वडा नं. / Ward No. <span class="req">*</span></span>
                 </label>
-                <input type="text" id="permWardLoc" name="permWardLoc" class="form-control validation" maxlength="2" placeholder="e.g. 5 or ०५" required />
+                <input type="text" id="permWardLoc" name="permWardLoc" class="form-control validation" maxlength="2"
+                  placeholder="e.g. 5 or ०५" required />
                 <span class="field-error"></span>
               </div>
             </div>
@@ -508,21 +492,25 @@
             <div class="field-pair three-col">
               <div class="field-group">
                 <label for="permState"><span>प्रदेश / Province <span class="req">*</span></span></label>
-                <select id="permState" name="permState" class="form-control searchable-select validation address-state" data-prefix="perm" required>
+                <select id="permState" name="permState" class="form-control searchable-select validation address-state"
+                  data-prefix="perm" required>
                   <option value="">SELECT STATE</option>
                 </select>
                 <span class="field-error"></span>
               </div>
               <div class="field-group">
                 <label for="permDistrict"><span>जिल्ला / District <span class="req">*</span></span></label>
-                <select id="permDistrict" name="permDistrict" class="form-control searchable-select validation address-district" data-prefix="perm" required>
+                <select id="permDistrict" name="permDistrict"
+                  class="form-control searchable-select validation address-district" data-prefix="perm" required>
                   <option value="">SELECT DISTRICT</option>
                 </select>
                 <span class="field-error"></span>
               </div>
               <div class="field-group">
-                <label for="permRurMun"><span>गा.पा./ न.पा. / Rural/Municipality <span class="req">*</span></span></label>
-                <select id="permRurMun" name="permRurMun" class="form-control searchable-select validation address-mun" data-prefix="perm" required>
+                <label for="permRurMun"><span>गा.पा./ न.पा. / Rural/Municipality <span
+                      class="req">*</span></span></label>
+                <select id="permRurMun" name="permRurMun" class="form-control searchable-select validation address-mun"
+                  data-prefix="perm" required>
                   <option value="">SELECT LOCAL-LEVEL</option>
                 </select>
                 <span class="field-error"></span>
@@ -532,12 +520,15 @@
             <div class="field-pair">
               <div class="field-group">
                 <label for="permVillageTol"><span>Village/Tole <span class="req">*</span></span></label>
-                <input type="text" id="permVillageTol" name="permVillageTol" class="form-control english-caps validation" maxlength="40" placeholder="e.g. NEW BANESHWOR" required />
+                <input type="text" id="permVillageTol" name="permVillageTol"
+                  class="form-control english-caps validation" maxlength="40" placeholder="e.g. NEW BANESHWOR"
+                  required />
                 <span class="field-error"></span>
               </div>
               <div class="field-group">
                 <label for="permVillageTolLoc"><span>गाउं/ टोल <span class="req">*</span></span></label>
-                <input type="text" id="permVillageTolLoc" name="permVillageTolLoc" class="form-control nepalify validation" maxlength="40" placeholder="उदा. नयाँ बानेश्वर" required />
+                <input type="text" id="permVillageTolLoc" name="permVillageTolLoc"
+                  class="form-control nepalify validation" maxlength="40" placeholder="उदा. नयाँ बानेश्वर" required />
                 <span class="field-error"></span>
               </div>
             </div>
@@ -556,7 +547,8 @@
                 <input id="tempAddressCopy" type="checkbox" class="copycheck" data-target="temp" tabindex="-1" />
                 <span>Copy from Permanent Address</span>
               </label>
-              <button type="button" class="btn-minimize" data-minimize-target="tempAddressFields" title="Minimize / Expand" tabindex="-1">+</button>
+              <button type="button" class="btn-minimize" data-minimize-target="tempAddressFields"
+                title="Minimize / Expand" tabindex="-1">+</button>
             </div>
           </div>
 
@@ -564,19 +556,22 @@
             <div class="field-pair three-col">
               <div class="field-group">
                 <label for="tempState"><span>प्रदेश / Province</span></label>
-                <select id="tempState" name="tempState" class="form-control searchable-select address-state" data-prefix="temp">
+                <select id="tempState" name="tempState" class="form-control searchable-select address-state"
+                  data-prefix="temp">
                   <option value="">SELECT STATE</option>
                 </select>
               </div>
               <div class="field-group">
                 <label for="tempDistrict"><span>जिल्ला / District</span></label>
-                <select id="tempDistrict" name="tempDistrict" class="form-control searchable-select address-district" data-prefix="temp">
+                <select id="tempDistrict" name="tempDistrict" class="form-control searchable-select address-district"
+                  data-prefix="temp">
                   <option value="">SELECT DISTRICT</option>
                 </select>
               </div>
               <div class="field-group">
                 <label for="tempRurMun"><span>गा.पा./ न.पा. / Local Level</span></label>
-                <select id="tempRurMun" name="tempRurMun" class="form-control searchable-select address-mun" data-prefix="temp">
+                <select id="tempRurMun" name="tempRurMun" class="form-control searchable-select address-mun"
+                  data-prefix="temp">
                   <option value="">SELECT LOCAL-LEVEL</option>
                 </select>
               </div>
@@ -585,15 +580,18 @@
             <div class="field-pair three-col">
               <div class="field-group">
                 <label for="tempWardLoc"><span>वडा नं. / Ward No.</span></label>
-                <input type="text" id="tempWardLoc" name="tempWardLoc" class="form-control" maxlength="2" placeholder="e.g. 5" />
+                <input type="text" id="tempWardLoc" name="tempWardLoc" class="form-control" maxlength="2"
+                  placeholder="e.g. 5" />
               </div>
               <div class="field-group">
                 <label for="tempVillageTol"><span>Village/Tole</span></label>
-                <input type="text" id="tempVillageTol" name="tempVillageTol" class="form-control english-caps" maxlength="40" placeholder="VILLAGE OR TOLE NAME" />
+                <input type="text" id="tempVillageTol" name="tempVillageTol" class="form-control english-caps"
+                  maxlength="40" placeholder="VILLAGE OR TOLE NAME" />
               </div>
               <div class="field-group">
                 <label for="tempVillageTolLoc"><span>गाउं/ टोल</span></label>
-                <input type="text" id="tempVillageTolLoc" name="tempVillageTolLoc" class="form-control nepalify" maxlength="40" placeholder="गाउँ वा टोलको नाम" />
+                <input type="text" id="tempVillageTolLoc" name="tempVillageTolLoc" class="form-control nepalify"
+                  maxlength="40" placeholder="गाउँ वा टोलको नाम" />
               </div>
             </div>
           </div>
@@ -603,339 +601,414 @@
       <!-- ==================== STEP 3: FAMILY DETAILS ==================== -->
       <section class="tab" id="step3" data-step-index="2">
         <div class="step-two-col equal-two-col">
-        <!-- Father's Details -->
-        <div class="form-card father-control theme-blue" id="fatherCard">
-          <div class="card-header">
-            <div>
-              <h3>Father's Details <span class="badge-required" id="fatherReqBadge">Required</span></h3>
-              <p class="card-desc">बुवाको विवरण (Skipped automatically if Father Status is UNKNOWN).</p>
+          <!-- Father's Details -->
+          <div class="form-card father-control theme-blue" id="fatherCard">
+            <div class="card-header">
+              <div>
+                <h3>Father's Details <span class="badge-required" id="fatherReqBadge">Required</span></h3>
+                <p class="card-desc">बुवाको विवरण (Skipped automatically if Father Status is UNKNOWN).</p>
+              </div>
+              <button type="button" class="btn-minimize" data-minimize-target="fatherBody" title="Minimize / Expand"
+                tabindex="-1">−</button>
             </div>
-            <button type="button" class="btn-minimize" data-minimize-target="fatherBody" title="Minimize / Expand" tabindex="-1">−</button>
-          </div>
-          <div class="card-body" id="fatherBody">
-            <div class="field-pair three-col">
-              <div class="field-group">
-                <label for="fatherFirstName"><span>First Name <span class="req father-req">*</span></span></label>
-                <input type="text" id="fatherFirstName" name="fatherFirstName" class="form-control english-caps single-word" maxlength="15" placeholder="FIRST NAME" />
-                <span class="field-error"></span>
-              </div>
-              <div class="field-group">
-                <label for="fatherMiddleName"><span>Middle Name</span></label>
-                <input type="text" id="fatherMiddleName" name="fatherMiddleName" class="form-control english-caps single-word" maxlength="15" placeholder="MIDDLE NAME" />
-                <span class="field-error"></span>
-              </div>
-              <div class="field-group">
-                <label for="fatherLastName"><span>Last Name <span class="req father-req">*</span></span></label>
-                <input type="text" id="fatherLastName" name="fatherLastName" class="form-control english-caps surname-field" maxlength="25" placeholder="LAST NAME" />
-                <span class="field-error"></span>
-              </div>
-            </div>
-            <div class="field-pair three-col">
-              <div class="field-group">
-                <label for="fatherFirstNameLoc"><span>पहिलो नाम <span class="req father-req">*</span></span></label>
-                <input type="text" id="fatherFirstNameLoc" name="fatherFirstNameLoc" class="form-control nepalify single-word" maxlength="15" placeholder="पहिलो नाम" />
-                <span class="field-error"></span>
-              </div>
-              <div class="field-group">
-                <label for="fatherMiddleNameLoc"><span>बीचको नाम</span></label>
-                <input type="text" id="fatherMiddleNameLoc" name="fatherMiddleNameLoc" class="form-control nepalify single-word" maxlength="15" placeholder="बीचको नाम" />
-                <span class="field-error"></span>
-              </div>
-              <div class="field-group">
-                <label for="fatherLastNameLoc"><span>थर <span class="req father-req">*</span></span></label>
-                <input type="text" id="fatherLastNameLoc" name="fatherLastNameLoc" class="form-control nepalify surname-field" maxlength="25" placeholder="थर" />
-                <span class="field-error"></span>
-              </div>
-            </div>
-            <div class="hidden">
+            <div class="card-body" id="fatherBody">
               <div class="field-pair three-col">
                 <div class="field-group">
-                  <label for="fatherCCNumberLoc"><span>नागरिकता प्रमाणपत्र नं. / Citizenship No.</span></label>
-                  <input type="text" id="fatherCCNumberLoc" name="fatherCCNumberLoc" class="form-control" maxlength="25" />
+                  <label for="fatherFirstName"><span>First Name <span class="req father-req">*</span></span></label>
+                  <input type="text" id="fatherFirstName" name="fatherFirstName"
+                    class="form-control english-caps single-word" maxlength="15" placeholder="FIRST NAME" />
+                  <span class="field-error"></span>
                 </div>
                 <div class="field-group">
-                  <label for="fatherNinLoc"><span>राष्ट्रिय परिचय नं. / NIN (10 digits)</span></label>
-                  <input type="text" id="fatherNinLoc" name="fatherNinLoc" class="form-control ten" maxlength="10" />
+                  <label for="fatherMiddleName"><span>Middle Name</span></label>
+                  <input type="text" id="fatherMiddleName" name="fatherMiddleName"
+                    class="form-control english-caps single-word" maxlength="15" placeholder="MIDDLE NAME" />
+                  <span class="field-error"></span>
                 </div>
                 <div class="field-group">
-                  <label for="fatherNationality"><span>Nationality</span></label>
-                  <input type="text" id="fatherNationality" name="fatherNationality" class="form-control" maxlength="30" placeholder="Nepali" />
+                  <label for="fatherLastName"><span>Last Name <span class="req father-req">*</span></span></label>
+                  <input type="text" id="fatherLastName" name="fatherLastName"
+                    class="form-control english-caps surname-field" maxlength="25" placeholder="LAST NAME" />
+                  <span class="field-error"></span>
                 </div>
               </div>
               <div class="field-pair three-col">
                 <div class="field-group">
-                  <label for="fatherNationalityLoc"><span>राष्ट्रियता</span></label>
-                  <input type="text" id="fatherNationalityLoc" name="fatherNationalityLoc" class="form-control nepalify" maxlength="25" placeholder="नेपाली" />
+                  <label for="fatherFirstNameLoc"><span>पहिलो नाम <span class="req father-req">*</span></span></label>
+                  <input type="text" id="fatherFirstNameLoc" name="fatherFirstNameLoc"
+                    class="form-control nepalify single-word" maxlength="15" placeholder="पहिलो नाम" />
+                  <span class="field-error"></span>
+                </div>
+                <div class="field-group">
+                  <label for="fatherMiddleNameLoc"><span>बीचको नाम</span></label>
+                  <input type="text" id="fatherMiddleNameLoc" name="fatherMiddleNameLoc"
+                    class="form-control nepalify single-word" maxlength="15" placeholder="बीचको नाम" />
+                  <span class="field-error"></span>
+                </div>
+                <div class="field-group">
+                  <label for="fatherLastNameLoc"><span>थर <span class="req father-req">*</span></span></label>
+                  <input type="text" id="fatherLastNameLoc" name="fatherLastNameLoc"
+                    class="form-control nepalify surname-field" maxlength="25" placeholder="थर" />
+                  <span class="field-error"></span>
                 </div>
               </div>
-            </div>
+              <div class="hidden">
+                <div class="field-pair three-col">
+                  <div class="field-group">
+                    <label for="fatherCCNumberLoc"><span>नागरिकता प्रमाणपत्र नं. / Citizenship No.</span></label>
+                    <input type="text" id="fatherCCNumberLoc" name="fatherCCNumberLoc" class="form-control"
+                      maxlength="25" />
+                  </div>
+                  <div class="field-group">
+                    <label for="fatherNinLoc"><span>राष्ट्रिय परिचय नं. / NIN (10 digits)</span></label>
+                    <input type="text" id="fatherNinLoc" name="fatherNinLoc" class="form-control ten" maxlength="10" />
+                  </div>
+                  <div class="field-group">
+                    <label for="fatherNationality"><span>Nationality</span></label>
+                    <input type="text" id="fatherNationality" name="fatherNationality" class="form-control"
+                      maxlength="30" placeholder="Nepali" />
+                  </div>
+                </div>
+                <div class="field-pair three-col">
+                  <div class="field-group">
+                    <label for="fatherNationalityLoc"><span>राष्ट्रियता</span></label>
+                    <input type="text" id="fatherNationalityLoc" name="fatherNationalityLoc"
+                      class="form-control nepalify" maxlength="25" placeholder="नेपाली" />
+                  </div>
+                </div>
+              </div>
 
-            <div class="subcard hidden" id="fatherAddressSubcard">
-              <div class="subcard-head hover-expand" data-address-toggle="fatherAddressBody">
-                <h4>Father's Permanent Address <span class="hover-hint-pill">Click to open</span></h4>
-                <div class="subcard-actions">
-                  <label class="copy-pill">
-                    <input id="fatherAddressCopy" type="checkbox" class="copycheck" data-target="father" tabindex="-1" />
-                    <span>Copy Applicant's Permanent Address</span>
-                  </label>
-                  <button type="button" class="btn-minimize" data-minimize-target="fatherAddressBody" title="Minimize / Expand" tabindex="-1">+</button>
-                </div>
-              </div>
-              <div id="fatherAddressBody" class="hidden">
-                <div class="field-pair three-col">
-                  <div class="field-group">
-                    <label for="fatherState"><span>प्रदेश / Province</span></label>
-                    <select id="fatherState" name="fatherState" class="form-control searchable-select address-state" data-prefix="father"><option value="">SELECT STATE</option></select>
-                  </div>
-                  <div class="field-group">
-                    <label for="fatherDistrict"><span>जिल्ला / District</span></label>
-                    <select id="fatherDistrict" name="fatherDistrict" class="form-control searchable-select address-district" data-prefix="father"><option value="">SELECT DISTRICT</option></select>
-                  </div>
-                  <div class="field-group">
-                    <label for="fatherRurMun"><span>गा.पा./ न.पा. / Local Level</span></label>
-                    <select id="fatherRurMun" name="fatherRurMun" class="form-control searchable-select address-mun" data-prefix="father"><option value="">SELECT LOCAL-LEVEL</option></select>
+              <div class="subcard hidden" id="fatherAddressSubcard">
+                <div class="subcard-head hover-expand" data-address-toggle="fatherAddressBody">
+                  <h4>Father's Permanent Address <span class="hover-hint-pill">Click to open</span></h4>
+                  <div class="subcard-actions">
+                    <label class="copy-pill">
+                      <input id="fatherAddressCopy" type="checkbox" class="copycheck" data-target="father"
+                        tabindex="-1" />
+                      <span>Copy Applicant's Permanent Address</span>
+                    </label>
+                    <button type="button" class="btn-minimize" data-minimize-target="fatherAddressBody"
+                      title="Minimize / Expand" tabindex="-1">+</button>
                   </div>
                 </div>
-                <div class="field-pair three-col">
-                  <div class="field-group">
-                    <label for="fatherWardLoc"><span>वडा नं. / Ward No.</span></label>
-                    <input type="text" id="fatherWardLoc" name="fatherWardLoc" class="form-control" maxlength="2" />
+                <div id="fatherAddressBody" class="hidden">
+                  <div class="field-pair three-col">
+                    <div class="field-group">
+                      <label for="fatherState"><span>प्रदेश / Province</span></label>
+                      <select id="fatherState" name="fatherState" class="form-control searchable-select address-state"
+                        data-prefix="father">
+                        <option value="">SELECT STATE</option>
+                      </select>
+                    </div>
+                    <div class="field-group">
+                      <label for="fatherDistrict"><span>जिल्ला / District</span></label>
+                      <select id="fatherDistrict" name="fatherDistrict"
+                        class="form-control searchable-select address-district" data-prefix="father">
+                        <option value="">SELECT DISTRICT</option>
+                      </select>
+                    </div>
+                    <div class="field-group">
+                      <label for="fatherRurMun"><span>गा.पा./ न.पा. / Local Level</span></label>
+                      <select id="fatherRurMun" name="fatherRurMun" class="form-control searchable-select address-mun"
+                        data-prefix="father">
+                        <option value="">SELECT LOCAL-LEVEL</option>
+                      </select>
+                    </div>
                   </div>
-                  <div class="field-group">
-                    <label for="fatherVillageTolLoc"><span>गाउं/ टोल / Village/Tole</span></label>
-                    <input type="text" id="fatherVillageTolLoc" name="fatherVillageTolLoc" class="form-control nepalify" maxlength="40" />
-                  </div>
-                  <div class="field-group">
-                    <label for="fatherForeignAddressLoc"><span>बिदेशी ठेगाना / Foreign Address <span class="req foreign-req">*</span></span></label>
-                    <textarea id="fatherForeignAddressLoc" name="fatherForeignAddressLoc" class="form-control nepalify" rows="1" maxlength="200" placeholder="बिदेशी ठेगाना अनिवार्य"></textarea>
-                    <span class="field-error"></span>
+                  <div class="field-pair three-col">
+                    <div class="field-group">
+                      <label for="fatherWardLoc"><span>वडा नं. / Ward No.</span></label>
+                      <input type="text" id="fatherWardLoc" name="fatherWardLoc" class="form-control" maxlength="2" />
+                    </div>
+                    <div class="field-group">
+                      <label for="fatherVillageTolLoc"><span>गाउं/ टोल / Village/Tole</span></label>
+                      <input type="text" id="fatherVillageTolLoc" name="fatherVillageTolLoc"
+                        class="form-control nepalify" maxlength="40" />
+                    </div>
+                    <div class="field-group">
+                      <label for="fatherForeignAddressLoc"><span>बिदेशी ठेगाना / Foreign Address <span
+                            class="req foreign-req">*</span></span></label>
+                      <textarea id="fatherForeignAddressLoc" name="fatherForeignAddressLoc"
+                        class="form-control nepalify" rows="1" maxlength="200"
+                        placeholder="बिदेशी ठेगाना अनिवार्य"></textarea>
+                      <span class="field-error"></span>
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
           </div>
-        </div>
 
-        <!-- Mother's Details -->
-        <div class="form-card mother-control theme-rose" id="motherCard">
-          <div class="card-header">
-            <div>
-              <h3>Mother's Details <span class="badge-required">Required</span></h3>
-              <p class="card-desc">आमाको विवरण</p>
+          <!-- Mother's Details -->
+          <div class="form-card mother-control theme-rose" id="motherCard">
+            <div class="card-header">
+              <div>
+                <h3>Mother's Details <span class="badge-required">Required</span></h3>
+                <p class="card-desc">आमाको विवरण</p>
+              </div>
+              <button type="button" class="btn-minimize" data-minimize-target="motherBody" title="Minimize / Expand"
+                tabindex="-1">−</button>
             </div>
-            <button type="button" class="btn-minimize" data-minimize-target="motherBody" title="Minimize / Expand" tabindex="-1">−</button>
-          </div>
-          <div class="card-body" id="motherBody">
-            <div class="field-pair three-col">
-              <div class="field-group">
-                <label for="motherFirstName"><span>First Name <span class="req">*</span></span></label>
-                <input type="text" id="motherFirstName" name="motherFirstName" class="form-control english-caps single-word validation" maxlength="15" placeholder="FIRST NAME" required />
-                <span class="field-error"></span>
-              </div>
-              <div class="field-group">
-                <label for="motherMiddleName"><span>Middle Name</span></label>
-                <input type="text" id="motherMiddleName" name="motherMiddleName" class="form-control english-caps single-word" maxlength="15" placeholder="MIDDLE NAME" />
-                <span class="field-error"></span>
-              </div>
-              <div class="field-group">
-                <label for="motherLastName"><span>Last Name <span class="req">*</span></span></label>
-                <input type="text" id="motherLastName" name="motherLastName" class="form-control english-caps surname-field validation" maxlength="25" placeholder="LAST NAME" required />
-                <span class="field-error"></span>
-              </div>
-            </div>
-            <div class="field-pair three-col">
-              <div class="field-group">
-                <label for="motherFirstNameLoc"><span>पहिलो नाम <span class="req">*</span></span></label>
-                <input type="text" id="motherFirstNameLoc" name="motherFirstNameLoc" class="form-control nepalify single-word validation" maxlength="15" placeholder="पहिलो नाम" required />
-                <span class="field-error"></span>
-              </div>
-              <div class="field-group">
-                <label for="motherMiddleNameLoc"><span>बीचको नाम</span></label>
-                <input type="text" id="motherMiddleNameLoc" name="motherMiddleNameLoc" class="form-control nepalify single-word" maxlength="15" placeholder="बीचको नाम" />
-                <span class="field-error"></span>
-              </div>
-              <div class="field-group">
-                <label for="motherLastNameLoc"><span>थर <span class="req">*</span></span></label>
-                <input type="text" id="motherLastNameLoc" name="motherLastNameLoc" class="form-control nepalify surname-field validation" maxlength="25" placeholder="थर" required />
-                <span class="field-error"></span>
-              </div>
-            </div>
-            <div class="hidden">
+            <div class="card-body" id="motherBody">
               <div class="field-pair three-col">
                 <div class="field-group">
-                  <label for="motherCCNumberLoc"><span>नागरिकता प्रमाणपत्र नं. / Citizenship No.</span></label>
-                  <input type="text" id="motherCCNumberLoc" name="motherCCNumberLoc" class="form-control" maxlength="25" />
+                  <label for="motherFirstName"><span>First Name <span class="req">*</span></span></label>
+                  <input type="text" id="motherFirstName" name="motherFirstName"
+                    class="form-control english-caps single-word validation" maxlength="15" placeholder="FIRST NAME"
+                    required />
+                  <span class="field-error"></span>
                 </div>
                 <div class="field-group">
-                  <label for="motherNinLoc"><span>राष्ट्रिय परिचय नं. / NIN (10 digits)</span></label>
-                  <input type="text" id="motherNinLoc" name="motherNinLoc" class="form-control ten" maxlength="10" />
+                  <label for="motherMiddleName"><span>Middle Name</span></label>
+                  <input type="text" id="motherMiddleName" name="motherMiddleName"
+                    class="form-control english-caps single-word" maxlength="15" placeholder="MIDDLE NAME" />
+                  <span class="field-error"></span>
                 </div>
                 <div class="field-group">
-                  <label for="motherNationality"><span>Nationality</span></label>
-                  <input type="text" id="motherNationality" name="motherNationality" class="form-control" maxlength="30" placeholder="Nepali" />
+                  <label for="motherLastName"><span>Last Name <span class="req">*</span></span></label>
+                  <input type="text" id="motherLastName" name="motherLastName"
+                    class="form-control english-caps surname-field validation" maxlength="25" placeholder="LAST NAME"
+                    required />
+                  <span class="field-error"></span>
                 </div>
               </div>
               <div class="field-pair three-col">
                 <div class="field-group">
-                  <label for="motherNationalityLoc"><span>राष्ट्रियता</span></label>
-                  <input type="text" id="motherNationalityLoc" name="motherNationalityLoc" class="form-control nepalify" maxlength="25" placeholder="नेपाली" />
+                  <label for="motherFirstNameLoc"><span>पहिलो नाम <span class="req">*</span></span></label>
+                  <input type="text" id="motherFirstNameLoc" name="motherFirstNameLoc"
+                    class="form-control nepalify single-word validation" maxlength="15" placeholder="पहिलो नाम"
+                    required />
+                  <span class="field-error"></span>
+                </div>
+                <div class="field-group">
+                  <label for="motherMiddleNameLoc"><span>बीचको नाम</span></label>
+                  <input type="text" id="motherMiddleNameLoc" name="motherMiddleNameLoc"
+                    class="form-control nepalify single-word" maxlength="15" placeholder="बीचको नाम" />
+                  <span class="field-error"></span>
+                </div>
+                <div class="field-group">
+                  <label for="motherLastNameLoc"><span>थर <span class="req">*</span></span></label>
+                  <input type="text" id="motherLastNameLoc" name="motherLastNameLoc"
+                    class="form-control nepalify surname-field validation" maxlength="25" placeholder="थर" required />
+                  <span class="field-error"></span>
                 </div>
               </div>
-            </div>
+              <div class="hidden">
+                <div class="field-pair three-col">
+                  <div class="field-group">
+                    <label for="motherCCNumberLoc"><span>नागरिकता प्रमाणपत्र नं. / Citizenship No.</span></label>
+                    <input type="text" id="motherCCNumberLoc" name="motherCCNumberLoc" class="form-control"
+                      maxlength="25" />
+                  </div>
+                  <div class="field-group">
+                    <label for="motherNinLoc"><span>राष्ट्रिय परिचय नं. / NIN (10 digits)</span></label>
+                    <input type="text" id="motherNinLoc" name="motherNinLoc" class="form-control ten" maxlength="10" />
+                  </div>
+                  <div class="field-group">
+                    <label for="motherNationality"><span>Nationality</span></label>
+                    <input type="text" id="motherNationality" name="motherNationality" class="form-control"
+                      maxlength="30" placeholder="Nepali" />
+                  </div>
+                </div>
+                <div class="field-pair three-col">
+                  <div class="field-group">
+                    <label for="motherNationalityLoc"><span>राष्ट्रियता</span></label>
+                    <input type="text" id="motherNationalityLoc" name="motherNationalityLoc"
+                      class="form-control nepalify" maxlength="25" placeholder="नेपाली" />
+                  </div>
+                </div>
+              </div>
 
-            <div class="subcard hidden" id="motherAddressSubcard">
-              <div class="subcard-head hover-expand" data-address-toggle="motherAddressBody">
-                <h4>Mother's Permanent Address <span class="hover-hint-pill">Click to open</span></h4>
-                <div class="subcard-actions">
-                  <label class="copy-pill">
-                    <input id="motherAddressCopy" type="checkbox" class="copycheck" data-target="mother" tabindex="-1" />
-                    <span>Copy Applicant's Permanent Address</span>
-                  </label>
-                  <button type="button" class="btn-minimize" data-minimize-target="motherAddressBody" title="Minimize / Expand" tabindex="-1">+</button>
-                </div>
-              </div>
-              <div id="motherAddressBody" class="hidden">
-                <div class="field-pair three-col">
-                  <div class="field-group">
-                    <label for="motherState"><span>प्रदेश / Province</span></label>
-                    <select id="motherState" name="motherState" class="form-control searchable-select address-state" data-prefix="mother"><option value="">SELECT STATE</option></select>
-                  </div>
-                  <div class="field-group">
-                    <label for="motherDistrict"><span>जिल्ला / District</span></label>
-                    <select id="motherDistrict" name="motherDistrict" class="form-control searchable-select address-district" data-prefix="mother"><option value="">SELECT DISTRICT</option></select>
-                  </div>
-                  <div class="field-group">
-                    <label for="motherRurMun"><span>गा.पा./ न.पा. / Local Level</span></label>
-                    <select id="motherRurMun" name="motherRurMun" class="form-control searchable-select address-mun" data-prefix="mother"><option value="">SELECT LOCAL-LEVEL</option></select>
+              <div class="subcard hidden" id="motherAddressSubcard">
+                <div class="subcard-head hover-expand" data-address-toggle="motherAddressBody">
+                  <h4>Mother's Permanent Address <span class="hover-hint-pill">Click to open</span></h4>
+                  <div class="subcard-actions">
+                    <label class="copy-pill">
+                      <input id="motherAddressCopy" type="checkbox" class="copycheck" data-target="mother"
+                        tabindex="-1" />
+                      <span>Copy Applicant's Permanent Address</span>
+                    </label>
+                    <button type="button" class="btn-minimize" data-minimize-target="motherAddressBody"
+                      title="Minimize / Expand" tabindex="-1">+</button>
                   </div>
                 </div>
-                <div class="field-pair three-col">
-                  <div class="field-group">
-                    <label for="motherWardLoc"><span>वडा नं. / Ward No.</span></label>
-                    <input type="text" id="motherWardLoc" name="motherWardLoc" class="form-control" maxlength="2" />
+                <div id="motherAddressBody" class="hidden">
+                  <div class="field-pair three-col">
+                    <div class="field-group">
+                      <label for="motherState"><span>प्रदेश / Province</span></label>
+                      <select id="motherState" name="motherState" class="form-control searchable-select address-state"
+                        data-prefix="mother">
+                        <option value="">SELECT STATE</option>
+                      </select>
+                    </div>
+                    <div class="field-group">
+                      <label for="motherDistrict"><span>जिल्ला / District</span></label>
+                      <select id="motherDistrict" name="motherDistrict"
+                        class="form-control searchable-select address-district" data-prefix="mother">
+                        <option value="">SELECT DISTRICT</option>
+                      </select>
+                    </div>
+                    <div class="field-group">
+                      <label for="motherRurMun"><span>गा.पा./ न.पा. / Local Level</span></label>
+                      <select id="motherRurMun" name="motherRurMun" class="form-control searchable-select address-mun"
+                        data-prefix="mother">
+                        <option value="">SELECT LOCAL-LEVEL</option>
+                      </select>
+                    </div>
                   </div>
-                  <div class="field-group">
-                    <label for="motherVillageTolLoc"><span>गाउं/ टोल / Village/Tole</span></label>
-                    <input type="text" id="motherVillageTolLoc" name="motherVillageTolLoc" class="form-control nepalify" maxlength="40" />
-                  </div>
-                  <div class="field-group">
-                    <label for="motherForeignAddressLoc"><span>बिदेशी ठेगाना / Foreign Address <span class="req foreign-req">*</span></span></label>
-                    <textarea id="motherForeignAddressLoc" name="motherForeignAddressLoc" class="form-control nepalify" rows="1" maxlength="200" placeholder="बिदेशी ठेगाना अनिवार्य"></textarea>
-                    <span class="field-error"></span>
+                  <div class="field-pair three-col">
+                    <div class="field-group">
+                      <label for="motherWardLoc"><span>वडा नं. / Ward No.</span></label>
+                      <input type="text" id="motherWardLoc" name="motherWardLoc" class="form-control" maxlength="2" />
+                    </div>
+                    <div class="field-group">
+                      <label for="motherVillageTolLoc"><span>गाउं/ टोल / Village/Tole</span></label>
+                      <input type="text" id="motherVillageTolLoc" name="motherVillageTolLoc"
+                        class="form-control nepalify" maxlength="40" />
+                    </div>
+                    <div class="field-group">
+                      <label for="motherForeignAddressLoc"><span>बिदेशी ठेगाना / Foreign Address <span
+                            class="req foreign-req">*</span></span></label>
+                      <textarea id="motherForeignAddressLoc" name="motherForeignAddressLoc"
+                        class="form-control nepalify" rows="1" maxlength="200"
+                        placeholder="बिदेशी ठेगाना अनिवार्य"></textarea>
+                      <span class="field-error"></span>
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
           </div>
-        </div>
         </div>
 
         <div class="step-two-col equal-two-col">
-        <!-- GrandFather's Details -->
-        <div class="form-card grandFather-control theme-emerald">
-          <div class="card-header">
-            <div>
-              <h3>GrandFather's Details <span class="badge-required">Required</span></h3>
-              <p class="card-desc">हजुरबुवाको विवरण</p>
+          <!-- GrandFather's Details -->
+          <div class="form-card grandFather-control theme-emerald">
+            <div class="card-header">
+              <div>
+                <h3>GrandFather's Details <span class="badge-required">Required</span></h3>
+                <p class="card-desc">हजुरबुवाको विवरण</p>
+              </div>
+              <button type="button" class="btn-minimize" data-minimize-target="grandFatherBody"
+                title="Minimize / Expand" tabindex="-1">−</button>
             </div>
-            <button type="button" class="btn-minimize" data-minimize-target="grandFatherBody" title="Minimize / Expand" tabindex="-1">−</button>
+            <div class="card-body" id="grandFatherBody">
+              <div class="field-pair three-col">
+                <div class="field-group">
+                  <label for="grandFatherFirstName"><span>First Name <span class="req">*</span></span></label>
+                  <input type="text" id="grandFatherFirstName" name="grandFatherFirstName"
+                    class="form-control english-caps single-word validation" maxlength="15" placeholder="FIRST NAME"
+                    required />
+                  <span class="field-error"></span>
+                </div>
+                <div class="field-group">
+                  <label for="grandFatherMiddleName"><span>Middle Name</span></label>
+                  <input type="text" id="grandFatherMiddleName" name="grandFatherMiddleName"
+                    class="form-control english-caps single-word" maxlength="15" placeholder="MIDDLE NAME" />
+                  <span class="field-error"></span>
+                </div>
+                <div class="field-group">
+                  <label for="grandFatherLastName"><span>Last Name <span class="req">*</span></span></label>
+                  <input type="text" id="grandFatherLastName" name="grandFatherLastName"
+                    class="form-control english-caps surname-field validation" maxlength="25" placeholder="LAST NAME"
+                    required />
+                  <span class="field-error"></span>
+                </div>
+              </div>
+              <div class="field-pair three-col">
+                <div class="field-group">
+                  <label for="grandFatherFirstNameLoc"><span>पहिलो नाम <span class="req">*</span></span></label>
+                  <input type="text" id="grandFatherFirstNameLoc" name="grandFatherFirstNameLoc"
+                    class="form-control nepalify single-word validation" maxlength="15" placeholder="पहिलो नाम"
+                    required />
+                  <span class="field-error"></span>
+                </div>
+                <div class="field-group">
+                  <label for="grandFatherMiddleNameLoc"><span>बीचको नाम</span></label>
+                  <input type="text" id="grandFatherMiddleNameLoc" name="grandFatherMiddleNameLoc"
+                    class="form-control nepalify single-word" maxlength="15" placeholder="बीचको नाम" />
+                  <span class="field-error"></span>
+                </div>
+                <div class="field-group">
+                  <label for="grandFatherLastNameLoc"><span>थर <span class="req">*</span></span></label>
+                  <input type="text" id="grandFatherLastNameLoc" name="grandFatherLastNameLoc"
+                    class="form-control nepalify surname-field validation" maxlength="25" placeholder="थर" required />
+                  <span class="field-error"></span>
+                </div>
+              </div>
+              <div class="field-pair three-col hidden">
+                <div class="field-group">
+                  <label for="grandFatherNinLoc"><span>राष्ट्रिय परिचय नं. / NIN (10 digits)</span></label>
+                  <input type="text" id="grandFatherNinLoc" name="grandFatherNinLoc" class="form-control ten"
+                    maxlength="10" />
+                </div>
+              </div>
+            </div>
           </div>
-          <div class="card-body" id="grandFatherBody">
-            <div class="field-pair three-col">
-              <div class="field-group">
-                <label for="grandFatherFirstName"><span>First Name <span class="req">*</span></span></label>
-                <input type="text" id="grandFatherFirstName" name="grandFatherFirstName" class="form-control english-caps single-word validation" maxlength="15" placeholder="FIRST NAME" required />
-                <span class="field-error"></span>
-              </div>
-              <div class="field-group">
-                <label for="grandFatherMiddleName"><span>Middle Name</span></label>
-                <input type="text" id="grandFatherMiddleName" name="grandFatherMiddleName" class="form-control english-caps single-word" maxlength="15" placeholder="MIDDLE NAME" />
-                <span class="field-error"></span>
-              </div>
-              <div class="field-group">
-                <label for="grandFatherLastName"><span>Last Name <span class="req">*</span></span></label>
-                <input type="text" id="grandFatherLastName" name="grandFatherLastName" class="form-control english-caps surname-field validation" maxlength="25" placeholder="LAST NAME" required />
-                <span class="field-error"></span>
-              </div>
-            </div>
-            <div class="field-pair three-col">
-              <div class="field-group">
-                <label for="grandFatherFirstNameLoc"><span>पहिलो नाम <span class="req">*</span></span></label>
-                <input type="text" id="grandFatherFirstNameLoc" name="grandFatherFirstNameLoc" class="form-control nepalify single-word validation" maxlength="15" placeholder="पहिलो नाम" required />
-                <span class="field-error"></span>
-              </div>
-              <div class="field-group">
-                <label for="grandFatherMiddleNameLoc"><span>बीचको नाम</span></label>
-                <input type="text" id="grandFatherMiddleNameLoc" name="grandFatherMiddleNameLoc" class="form-control nepalify single-word" maxlength="15" placeholder="बीचको नाम" />
-                <span class="field-error"></span>
-              </div>
-              <div class="field-group">
-                <label for="grandFatherLastNameLoc"><span>थर <span class="req">*</span></span></label>
-                <input type="text" id="grandFatherLastNameLoc" name="grandFatherLastNameLoc" class="form-control nepalify surname-field validation" maxlength="25" placeholder="थर" required />
-                <span class="field-error"></span>
-              </div>
-            </div>
-            <div class="field-pair three-col hidden">
-              <div class="field-group">
-                <label for="grandFatherNinLoc"><span>राष्ट्रिय परिचय नं. / NIN (10 digits)</span></label>
-                <input type="text" id="grandFatherNinLoc" name="grandFatherNinLoc" class="form-control ten" maxlength="10" />
-              </div>
-            </div>
-          </div>
-        </div>
 
-        <!-- GrandMother's Details -->
-        <div class="form-card grandMother-control theme-purple">
-          <div class="card-header">
-            <div>
-              <h3>GrandMother's Details <span class="badge-required">Required</span></h3>
-              <p class="card-desc">हजुरआमाको विवरण</p>
+          <!-- GrandMother's Details -->
+          <div class="form-card grandMother-control theme-purple">
+            <div class="card-header">
+              <div>
+                <h3>GrandMother's Details <span class="badge-required">Required</span></h3>
+                <p class="card-desc">हजुरआमाको विवरण</p>
+              </div>
+              <button type="button" class="btn-minimize" data-minimize-target="grandMotherBody"
+                title="Minimize / Expand" tabindex="-1">−</button>
             </div>
-            <button type="button" class="btn-minimize" data-minimize-target="grandMotherBody" title="Minimize / Expand" tabindex="-1">−</button>
+            <div class="card-body" id="grandMotherBody">
+              <div class="field-pair three-col">
+                <div class="field-group">
+                  <label for="grandMotherFirstName"><span>First Name <span class="req">*</span></span></label>
+                  <input type="text" id="grandMotherFirstName" name="grandMotherFirstName"
+                    class="form-control english-caps single-word validation" maxlength="15" placeholder="FIRST NAME"
+                    required />
+                  <span class="field-error"></span>
+                </div>
+                <div class="field-group">
+                  <label for="grandMotherMiddleName"><span>Middle Name</span></label>
+                  <input type="text" id="grandMotherMiddleName" name="grandMotherMiddleName"
+                    class="form-control english-caps single-word" maxlength="15" placeholder="MIDDLE NAME" />
+                  <span class="field-error"></span>
+                </div>
+                <div class="field-group">
+                  <label for="grandMotherLastName"><span>Last Name <span class="req">*</span></span></label>
+                  <input type="text" id="grandMotherLastName" name="grandMotherLastName"
+                    class="form-control english-caps surname-field validation" maxlength="25" placeholder="LAST NAME"
+                    required />
+                  <span class="field-error"></span>
+                </div>
+              </div>
+              <div class="field-pair three-col">
+                <div class="field-group">
+                  <label for="grandMotherFirstNameLoc"><span>पहिलो नाम <span class="req">*</span></span></label>
+                  <input type="text" id="grandMotherFirstNameLoc" name="grandMotherFirstNameLoc"
+                    class="form-control nepalify single-word validation" maxlength="15" placeholder="पहिलो नाम"
+                    required />
+                  <span class="field-error"></span>
+                </div>
+                <div class="field-group">
+                  <label for="grandMotherMiddleNameLoc"><span>बीचको नाम</span></label>
+                  <input type="text" id="grandMotherMiddleNameLoc" name="grandMotherMiddleNameLoc"
+                    class="form-control nepalify single-word" maxlength="15" placeholder="बीचको नाम" />
+                  <span class="field-error"></span>
+                </div>
+                <div class="field-group">
+                  <label for="grandMotherLastNameLoc"><span>थर <span class="req">*</span></span></label>
+                  <input type="text" id="grandMotherLastNameLoc" name="grandMotherLastNameLoc"
+                    class="form-control nepalify surname-field validation" maxlength="25" placeholder="थर" required />
+                  <span class="field-error"></span>
+                </div>
+              </div>
+              <div class="field-pair three-col hidden">
+                <div class="field-group">
+                  <label for="grandMotherNinLoc"><span>राष्ट्रिय परिचय नं. / NIN (10 digits)</span></label>
+                  <input type="text" id="grandMotherNinLoc" name="grandMotherNinLoc" class="form-control ten"
+                    maxlength="10" />
+                </div>
+              </div>
+            </div>
           </div>
-          <div class="card-body" id="grandMotherBody">
-            <div class="field-pair three-col">
-              <div class="field-group">
-                <label for="grandMotherFirstName"><span>First Name <span class="req">*</span></span></label>
-                <input type="text" id="grandMotherFirstName" name="grandMotherFirstName" class="form-control english-caps single-word validation" maxlength="15" placeholder="FIRST NAME" required />
-                <span class="field-error"></span>
-              </div>
-              <div class="field-group">
-                <label for="grandMotherMiddleName"><span>Middle Name</span></label>
-                <input type="text" id="grandMotherMiddleName" name="grandMotherMiddleName" class="form-control english-caps single-word" maxlength="15" placeholder="MIDDLE NAME" />
-                <span class="field-error"></span>
-              </div>
-              <div class="field-group">
-                <label for="grandMotherLastName"><span>Last Name <span class="req">*</span></span></label>
-                <input type="text" id="grandMotherLastName" name="grandMotherLastName" class="form-control english-caps surname-field validation" maxlength="25" placeholder="LAST NAME" required />
-                <span class="field-error"></span>
-              </div>
-            </div>
-            <div class="field-pair three-col">
-              <div class="field-group">
-                <label for="grandMotherFirstNameLoc"><span>पहिलो नाम <span class="req">*</span></span></label>
-                <input type="text" id="grandMotherFirstNameLoc" name="grandMotherFirstNameLoc" class="form-control nepalify single-word validation" maxlength="15" placeholder="पहिलो नाम" required />
-                <span class="field-error"></span>
-              </div>
-              <div class="field-group">
-                <label for="grandMotherMiddleNameLoc"><span>बीचको नाम</span></label>
-                <input type="text" id="grandMotherMiddleNameLoc" name="grandMotherMiddleNameLoc" class="form-control nepalify single-word" maxlength="15" placeholder="बीचको नाम" />
-                <span class="field-error"></span>
-              </div>
-              <div class="field-group">
-                <label for="grandMotherLastNameLoc"><span>थर <span class="req">*</span></span></label>
-                <input type="text" id="grandMotherLastNameLoc" name="grandMotherLastNameLoc" class="form-control nepalify surname-field validation" maxlength="25" placeholder="थर" required />
-                <span class="field-error"></span>
-              </div>
-            </div>
-            <div class="field-pair three-col hidden">
-              <div class="field-group">
-                <label for="grandMotherNinLoc"><span>राष्ट्रिय परिचय नं. / NIN (10 digits)</span></label>
-                <input type="text" id="grandMotherNinLoc" name="grandMotherNinLoc" class="form-control ten" maxlength="10" />
-              </div>
-            </div>
-          </div>
-        </div>
         </div>
 
         <!-- Spouse's Details -->
@@ -945,47 +1018,56 @@
               <h3>Spouse's Details <span class="badge-optional" id="spouseBadge">Optional</span></h3>
               <p class="card-desc" id="spouseDesc">पति/पत्नीको विवरण — Required when Marital Status is Married.</p>
             </div>
-            <button type="button" class="btn-minimize" id="toggleSpouseBtn" data-minimize-target="spouseBody" title="Minimize / Expand" tabindex="-1">−</button>
+            <button type="button" class="btn-minimize" id="toggleSpouseBtn" data-minimize-target="spouseBody"
+              title="Minimize / Expand" tabindex="-1">−</button>
           </div>
           <div class="card-body" id="spouseBody">
             <div class="field-pair three-col">
               <div class="field-group">
                 <label for="spouseFirstName"><span>First Name <span class="req spouse-req">*</span></span></label>
-                <input type="text" id="spouseFirstName" name="spouseFirstName" class="form-control english-caps single-word" maxlength="15" placeholder="FIRST NAME" />
+                <input type="text" id="spouseFirstName" name="spouseFirstName"
+                  class="form-control english-caps single-word" maxlength="15" placeholder="FIRST NAME" />
                 <span class="field-error"></span>
               </div>
               <div class="field-group">
                 <label for="spouseMiddleName"><span>Middle Name</span></label>
-                <input type="text" id="spouseMiddleName" name="spouseMiddleName" class="form-control english-caps single-word" maxlength="15" placeholder="MIDDLE NAME" />
+                <input type="text" id="spouseMiddleName" name="spouseMiddleName"
+                  class="form-control english-caps single-word" maxlength="15" placeholder="MIDDLE NAME" />
                 <span class="field-error"></span>
               </div>
               <div class="field-group">
                 <label for="spouseLastName"><span>Last Name <span class="req spouse-req">*</span></span></label>
-                <input type="text" id="spouseLastName" name="spouseLastName" class="form-control english-caps surname-field" maxlength="25" placeholder="LAST NAME" />
+                <input type="text" id="spouseLastName" name="spouseLastName"
+                  class="form-control english-caps surname-field" maxlength="25" placeholder="LAST NAME" />
                 <span class="field-error"></span>
               </div>
             </div>
             <div class="field-pair three-col">
               <div class="field-group">
                 <label for="spouseFirstNameLoc"><span>पहिलो नाम <span class="req spouse-req">*</span></span></label>
-                <input type="text" id="spouseFirstNameLoc" name="spouseFirstNameLoc" class="form-control nepalify single-word" maxlength="15" placeholder="पहिलो नाम" />
+                <input type="text" id="spouseFirstNameLoc" name="spouseFirstNameLoc"
+                  class="form-control nepalify single-word" maxlength="15" placeholder="पहिलो नाम" />
                 <span class="field-error"></span>
               </div>
               <div class="field-group">
                 <label for="spouseMiddleNameLoc"><span>बीचको नाम</span></label>
-                <input type="text" id="spouseMiddleNameLoc" name="spouseMiddleNameLoc" class="form-control nepalify single-word" maxlength="15" placeholder="बीचको नाम" />
+                <input type="text" id="spouseMiddleNameLoc" name="spouseMiddleNameLoc"
+                  class="form-control nepalify single-word" maxlength="15" placeholder="बीचको नाम" />
                 <span class="field-error"></span>
               </div>
               <div class="field-group">
                 <label for="spouseLastNameLoc"><span>थर <span class="req spouse-req">*</span></span></label>
-                <input type="text" id="spouseLastNameLoc" name="spouseLastNameLoc" class="form-control nepalify surname-field" maxlength="25" placeholder="थर" />
+                <input type="text" id="spouseLastNameLoc" name="spouseLastNameLoc"
+                  class="form-control nepalify surname-field" maxlength="25" placeholder="थर" />
                 <span class="field-error"></span>
               </div>
             </div>
             <div class="field-pair three-col hidden" id="spouseCCGroup">
               <div class="field-group">
-                <label for="spouseCCNumberLoc"><span>नागरिकता प्रमाणपत्र नं. / Spouse Citizenship No. <span class="req">*</span></span></label>
-                <input type="text" id="spouseCCNumberLoc" name="spouseCCNumberLoc" class="form-control nepalify nepali-digits" maxlength="25" placeholder="२७-०१-७५-१२३४५" />
+                <label for="spouseCCNumberLoc"><span>नागरिकता प्रमाणपत्र नं. / Spouse Citizenship No. <span
+                      class="req">*</span></span></label>
+                <input type="text" id="spouseCCNumberLoc" name="spouseCCNumberLoc"
+                  class="form-control nepalify nepali-digits" maxlength="25" placeholder="२७-०१-७५-१२३४५" />
                 <span class="field-error"></span>
               </div>
             </div>
@@ -997,11 +1079,13 @@
                 </div>
                 <div class="field-group">
                   <label for="spouseNationality"><span>Nationality</span></label>
-                  <input type="text" id="spouseNationality" name="spouseNationality" class="form-control" maxlength="30" />
+                  <input type="text" id="spouseNationality" name="spouseNationality" class="form-control"
+                    maxlength="30" />
                 </div>
                 <div class="field-group">
                   <label for="spouseNationalityLoc"><span>राष्ट्रियता</span></label>
-                  <input type="text" id="spouseNationalityLoc" name="spouseNationalityLoc" class="form-control nepalify" maxlength="25" />
+                  <input type="text" id="spouseNationalityLoc" name="spouseNationalityLoc" class="form-control nepalify"
+                    maxlength="25" />
                 </div>
               </div>
             </div>
@@ -1011,25 +1095,36 @@
                 <h4>Spouse's Permanent Address <span class="hover-hint-pill">Click to open</span></h4>
                 <div class="subcard-actions">
                   <label class="copy-pill">
-                    <input id="spouseAddressCopy" type="checkbox" class="copycheck" data-target="spouse" tabindex="-1" />
+                    <input id="spouseAddressCopy" type="checkbox" class="copycheck" data-target="spouse"
+                      tabindex="-1" />
                     <span>Copy Applicant's Permanent Address</span>
                   </label>
-                  <button type="button" class="btn-minimize" data-minimize-target="spouseAddressBody" title="Minimize / Expand" tabindex="-1">+</button>
+                  <button type="button" class="btn-minimize" data-minimize-target="spouseAddressBody"
+                    title="Minimize / Expand" tabindex="-1">+</button>
                 </div>
               </div>
               <div id="spouseAddressBody" class="hidden">
                 <div class="field-pair three-col">
                   <div class="field-group">
                     <label for="spouseState"><span>प्रदेश / Province</span></label>
-                    <select id="spouseState" name="spouseState" class="form-control searchable-select address-state" data-prefix="spouse"><option value="">SELECT STATE</option></select>
+                    <select id="spouseState" name="spouseState" class="form-control searchable-select address-state"
+                      data-prefix="spouse">
+                      <option value="">SELECT STATE</option>
+                    </select>
                   </div>
                   <div class="field-group">
                     <label for="spouseDistrict"><span>जिल्ला / District</span></label>
-                    <select id="spouseDistrict" name="spouseDistrict" class="form-control searchable-select address-district" data-prefix="spouse"><option value="">SELECT DISTRICT</option></select>
+                    <select id="spouseDistrict" name="spouseDistrict"
+                      class="form-control searchable-select address-district" data-prefix="spouse">
+                      <option value="">SELECT DISTRICT</option>
+                    </select>
                   </div>
                   <div class="field-group">
                     <label for="spouseRurMun"><span>गा.पा./ न.पा. / Local Level</span></label>
-                    <select id="spouseRurMun" name="spouseRurMun" class="form-control searchable-select address-mun" data-prefix="spouse"><option value="">SELECT LOCAL-LEVEL</option></select>
+                    <select id="spouseRurMun" name="spouseRurMun" class="form-control searchable-select address-mun"
+                      data-prefix="spouse">
+                      <option value="">SELECT LOCAL-LEVEL</option>
+                    </select>
                   </div>
                 </div>
                 <div class="field-pair three-col">
@@ -1039,11 +1134,13 @@
                   </div>
                   <div class="field-group">
                     <label for="spouseVillageTolLoc"><span>गाउं/ टोल / Village/Tole</span></label>
-                    <input type="text" id="spouseVillageTolLoc" name="spouseVillageTolLoc" class="form-control nepalify" maxlength="40" />
+                    <input type="text" id="spouseVillageTolLoc" name="spouseVillageTolLoc" class="form-control nepalify"
+                      maxlength="40" />
                   </div>
                   <div class="field-group">
                     <label for="spouseForeignAddressLoc"><span>बिदेशी ठेगाना / Foreign Address</span></label>
-                    <textarea id="spouseForeignAddressLoc" name="spouseForeignAddressLoc" class="form-control" rows="1" maxlength="25"></textarea>
+                    <textarea id="spouseForeignAddressLoc" name="spouseForeignAddressLoc" class="form-control" rows="1"
+                      maxlength="25"></textarea>
                   </div>
                 </div>
               </div>
@@ -1067,12 +1164,14 @@
             <div class="field-pair three-col">
               <div class="field-group">
                 <label for="guardianFirstName"><span>First Name <span class="req guardian-req">*</span></span></label>
-                <input type="text" id="guardianFirstName" name="guardianFirstName" class="form-control" maxlength="15" />
+                <input type="text" id="guardianFirstName" name="guardianFirstName" class="form-control"
+                  maxlength="15" />
                 <span class="field-error"></span>
               </div>
               <div class="field-group">
                 <label for="guardianMiddleName"><span>Middle Name</span></label>
-                <input type="text" id="guardianMiddleName" name="guardianMiddleName" class="form-control" maxlength="15" />
+                <input type="text" id="guardianMiddleName" name="guardianMiddleName" class="form-control"
+                  maxlength="15" />
               </div>
               <div class="field-group">
                 <label for="guardianLastName"><span>Last Name <span class="req guardian-req">*</span></span></label>
@@ -1083,23 +1182,27 @@
             <div class="field-pair three-col">
               <div class="field-group">
                 <label for="guardianFirstNameLoc"><span>पहिलो नाम <span class="req guardian-req">*</span></span></label>
-                <input type="text" id="guardianFirstNameLoc" name="guardianFirstNameLoc" class="form-control nepalify" maxlength="15" />
+                <input type="text" id="guardianFirstNameLoc" name="guardianFirstNameLoc" class="form-control nepalify"
+                  maxlength="15" />
                 <span class="field-error"></span>
               </div>
               <div class="field-group">
                 <label for="guardianMiddleNameLoc"><span>बीचको नाम</span></label>
-                <input type="text" id="guardianMiddleNameLoc" name="guardianMiddleNameLoc" class="form-control nepalify" maxlength="15" />
+                <input type="text" id="guardianMiddleNameLoc" name="guardianMiddleNameLoc" class="form-control nepalify"
+                  maxlength="15" />
               </div>
               <div class="field-group">
                 <label for="guardianLastNameLoc"><span>थर <span class="req guardian-req">*</span></span></label>
-                <input type="text" id="guardianLastNameLoc" name="guardianLastNameLoc" class="form-control nepalify" maxlength="25" />
+                <input type="text" id="guardianLastNameLoc" name="guardianLastNameLoc" class="form-control nepalify"
+                  maxlength="25" />
                 <span class="field-error"></span>
               </div>
             </div>
             <div class="field-pair three-col">
               <div class="field-group">
                 <label for="guardianCCNumberLoc"><span>नागरिकता प्रमाणपत्र नं. / Citizenship No.</span></label>
-                <input type="text" id="guardianCCNumberLoc" name="guardianCCNumberLoc" class="form-control" maxlength="25" />
+                <input type="text" id="guardianCCNumberLoc" name="guardianCCNumberLoc" class="form-control"
+                  maxlength="25" />
               </div>
               <div class="field-group">
                 <label for="guardianNinLoc"><span>राष्ट्रिय परिचय नं. / NIN (10 digits)</span></label>
@@ -1107,13 +1210,15 @@
               </div>
               <div class="field-group">
                 <label for="guardianNationality"><span>Nationality</span></label>
-                <input type="text" id="guardianNationality" name="guardianNationality" class="form-control" maxlength="30" />
+                <input type="text" id="guardianNationality" name="guardianNationality" class="form-control"
+                  maxlength="30" />
               </div>
             </div>
             <div class="field-pair three-col">
               <div class="field-group">
                 <label for="guardianNationalityLoc"><span>राष्ट्रियता</span></label>
-                <input type="text" id="guardianNationalityLoc" name="guardianNationalityLoc" class="form-control nepalify" maxlength="25" />
+                <input type="text" id="guardianNationalityLoc" name="guardianNationalityLoc"
+                  class="form-control nepalify" maxlength="25" />
               </div>
             </div>
 
@@ -1121,22 +1226,32 @@
               <div class="subcard-head">
                 <h4>Guardian's Permanent Address</h4>
                 <label class="copy-pill">
-                  <input id="guardianAddressCopy" type="checkbox" class="copycheck" data-target="guardian" tabindex="-1" />
+                  <input id="guardianAddressCopy" type="checkbox" class="copycheck" data-target="guardian"
+                    tabindex="-1" />
                   <span>Copy Applicant's Permanent Address</span>
                 </label>
               </div>
               <div class="field-pair three-col">
                 <div class="field-group">
                   <label for="guardianState"><span>प्रदेश / Province</span></label>
-                  <select id="guardianState" name="guardianState" class="form-control searchable-select address-state" data-prefix="guardian"><option value="">SELECT STATE</option></select>
+                  <select id="guardianState" name="guardianState" class="form-control searchable-select address-state"
+                    data-prefix="guardian">
+                    <option value="">SELECT STATE</option>
+                  </select>
                 </div>
                 <div class="field-group">
                   <label for="guardianDistrict"><span>जिल्ला / District</span></label>
-                  <select id="guardianDistrict" name="guardianDistrict" class="form-control searchable-select address-district" data-prefix="guardian"><option value="">SELECT DISTRICT</option></select>
+                  <select id="guardianDistrict" name="guardianDistrict"
+                    class="form-control searchable-select address-district" data-prefix="guardian">
+                    <option value="">SELECT DISTRICT</option>
+                  </select>
                 </div>
                 <div class="field-group">
                   <label for="guardianRurMun"><span>गा.पा./ न.पा. / Local Level</span></label>
-                  <select id="guardianRurMun" name="guardianRurMun" class="form-control searchable-select address-mun" data-prefix="guardian"><option value="">SELECT LOCAL-LEVEL</option></select>
+                  <select id="guardianRurMun" name="guardianRurMun" class="form-control searchable-select address-mun"
+                    data-prefix="guardian">
+                    <option value="">SELECT LOCAL-LEVEL</option>
+                  </select>
                 </div>
               </div>
               <div class="field-pair">
@@ -1146,7 +1261,8 @@
                 </div>
                 <div class="field-group">
                   <label for="guardianVillageTolLoc"><span>गाउं/ टोल / Village/Tole</span></label>
-                  <input type="text" id="guardianVillageTolLoc" name="guardianVillageTolLoc" class="form-control nepalify" maxlength="40" />
+                  <input type="text" id="guardianVillageTolLoc" name="guardianVillageTolLoc"
+                    class="form-control nepalify" maxlength="40" />
                 </div>
               </div>
             </div>
@@ -1160,16 +1276,20 @@
           <div class="card-header">
             <div>
               <h3>Appointment Details</h3>
-              <p class="card-desc">Choose a District Administration Office (DAO) / Area Administration Office (AAO) or "Others/अन्य".</p>
+              <p class="card-desc">Choose a District Administration Office (DAO) / Area Administration Office (AAO) or
+                "Others/अन्य".</p>
             </div>
-            <button type="button" class="btn-minimize" data-minimize-target="appointmentBody" title="Minimize / Expand" tabindex="-1">−</button>
+            <button type="button" class="btn-minimize" data-minimize-target="appointmentBody" title="Minimize / Expand"
+              tabindex="-1">−</button>
           </div>
 
           <div class="card-body" id="appointmentBody">
             <div class="appointment-search-grid">
               <div class="field-group">
-                <label for="appointmentLocation"><span>बायोमेट्रिक दिने स्थान / Enrollment Location <span class="req">*</span></span></label>
-                <select id="appointmentLocation" name="appointmentLocation" class="form-control searchable-select validation" required>
+                <label for="appointmentLocation"><span>बायोमेट्रिक दिने स्थान / Enrollment Location <span
+                      class="req">*</span></span></label>
+                <select id="appointmentLocation" name="appointmentLocation"
+                  class="form-control searchable-select validation" required>
                   <option value="">SELECT APPOINTMENT LOCATION</option>
                 </select>
                 <span class="field-error"></span>
@@ -1178,25 +1298,22 @@
               <div class="field-group bs-calendar-field">
                 <label for="appointmentDateBs"><span>मिति / Appointment Date (BS)</span></label>
                 <div class="bs-date-input-wrap">
-                  <input
-                    type="text"
-                    id="appointmentDateBs"
-                    class="form-control nepalify nepali-digits"
-                    maxlength="10"
-                    placeholder="२०८३-०८-१७"
-                    autocomplete="off"
-                  />
-                  <button type="button" id="appointmentCalToggleBtn" class="bs-cal-btn" title="Choose date from Nepali BS Calendar" tabindex="-1">📅 BS</button>
+                  <input type="text" id="appointmentDateBs" class="form-control nepalify nepali-digits" maxlength="10"
+                    placeholder="२०८३-०८-१७" autocomplete="off" />
+                  <button type="button" id="appointmentCalToggleBtn" class="bs-cal-btn"
+                    title="Choose date from Nepali BS Calendar" tabindex="-1">📅 BS</button>
                 </div>
                 <input type="hidden" id="appointmentDate" name="appointmentDate" />
-                <div id="bsCalendarPopup" class="bs-calendar-popup hidden" role="dialog" aria-label="Nepali BS Calendar"></div>
+                <div id="bsCalendarPopup" class="bs-calendar-popup hidden" role="dialog"
+                  aria-label="Nepali BS Calendar"></div>
                 <span class="field-hint" id="appointmentDateBsHint">Select a working day in BS (Sun–Fri).</span>
               </div>
 
               <div class="field-group search-btn-wrap">
                 <button type="button" id="appointmentbtn" class="btn-primary">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+                    <circle cx="11" cy="11" r="8" />
+                    <path d="m21 21-4.3-4.3" />
                   </svg>
                   <span>Search Slots</span>
                 </button>
@@ -1205,7 +1322,9 @@
 
             <!-- Info banner for Others -->
             <div id="othersLocationNotice" class="info-banner hidden">
-              <strong>Others / अन्य Selected:</strong> If your nearest enrollment center is not listed, select "Others/अन्य" and visit your local District Administration Office (जिल्ला प्रशासन कार्यालय) or Area Administration Office (ईलाका प्रशासन कार्यालय) for biometric scheduling.
+              <strong>Others / अन्य Selected:</strong> If your nearest enrollment center is not listed, select
+              "Others/अन्य" and visit your local District Administration Office (जिल्ला प्रशासन कार्यालय) or Area
+              Administration Office (ईलाका प्रशासन कार्यालय) for biometric scheduling.
             </div>
 
             <!-- Selected Appointment Summary -->
@@ -1247,7 +1366,9 @@
         <div class="preview-toolbar">
           <button type="button" class="btn-secondary" id="printPreviewBtn">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>
+              <polyline points="6 9 6 2 18 2 18 9" />
+              <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+              <rect x="6" y="14" width="12" height="8" />
             </svg>
             <span>Print Summary</span>
           </button>
@@ -1265,19 +1386,33 @@
   <footer class="action-bar">
     <div class="container action-bar-inner">
       <button type="button" class="btn-primary action-next" id="nextBtn">
-        Save &amp; Continue →
+        <span>Save &amp; Continue</span>
+        <span aria-hidden="true">→</span>
       </button>
       <button type="button" class="btn-success hidden action-next" id="submitBtn">
-        Submit Application ✓
+        <span>Submit &amp; Print Receipt</span>
+        <span aria-hidden="true">✓</span>
       </button>
       <button type="button" class="btn-outline action-draft" id="saveDraftBtn">
-        Save Draft
+        <span>Save as Draft</span>
       </button>
       <button type="button" class="btn-secondary action-prev" id="prevBtn">
-        ← Previous
+        <span aria-hidden="true">←</span>
+        <span>Previous</span>
       </button>
       <div class="action-center">
-        <span id="stepProgressText">Step 1 of 5</span>
+        <div class="request-pill footer-request-pill">
+          <span class="request-label">Ref No.</span>
+          <input type="text" id="requestNumber" name="requestNumber" class="request-input" value="5164574577883"
+            readonly aria-label="Reference Number" />
+          <button type="button" class="icon-btn" id="copyRequestBtn" title="Copy Reference Number" tabindex="-1">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="9" y="9" width="13" height="13" rx="2" />
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+            </svg>
+          </button>
+        </div>
+        <span id="stepProgressText" class="footer-step-pill">Step 1 of 5</span>
       </div>
     </div>
   </footer>
@@ -1296,11 +1431,13 @@
         <ul class="guidelines-list">
           <li>
             <strong>Bilingual Fields (नेपाली / English):</strong>
-            नेपालीमा भर्नु पर्ने फिल्डमा नेपालीमा र English मा भर्नु पर्ने फिल्डमा English मा Type हुने गरी व्यवस्था गरिएको छ।
+            नेपालीमा भर्नु पर्ने फिल्डमा नेपालीमा र English मा भर्नु पर्ने फिल्डमा English मा Type हुने गरी व्यवस्था
+            गरिएको छ।
           </li>
           <li>
             <strong>Romanized Nepali Helper:</strong>
-            तपाईंले माथि रहेको <em>"Romanized → नेपाली"</em> toggle अन राखेर सिधै English keyboard बाट नेपाली Unicode (उदा. <code>ram</code> → <code>राम</code>) टाइप गर्न सक्नुहुन्छ।
+            तपाईंले माथि रहेको <em>"Romanized → नेपाली"</em> toggle अन राखेर सिधै English keyboard बाट नेपाली Unicode
+            (उदा. <code>ram</code> → <code>राम</code>) टाइप गर्न सक्नुहुन्छ।
           </li>
           <li>
             <strong>Automatic Date Conversion (BS ↔ AD):</strong>
@@ -1316,7 +1453,8 @@
           </li>
           <li>
             <strong>Appointment Selection:</strong>
-            आफुलाई पायक पर्ने स्थान Dropdown मा छनौट गरी उपयुक्त मिति र समयको Appointment लिनुहोस्; अन्यथा "Others/अन्य" छनौट गरी नजिकको जिल्ला वा ईलाका प्रशासन कार्यालयमा सम्पर्क गर्नुहोला।
+            आफुलाई पायक पर्ने स्थान Dropdown मा छनौट गरी उपयुक्त मिति र समयको Appointment लिनुहोस्; अन्यथा "Others/अन्य"
+            छनौट गरी नजिकको जिल्ला वा ईलाका प्रशासन कार्यालयमा सम्पर्क गर्नुहोला।
           </li>
         </ul>
       </div>
@@ -1340,7 +1478,8 @@
         <div class="field-group">
           <label for="otpMobileInput"><span>Mobile Number (मोबाईल नं.) <span class="req">*</span></span></label>
           <div class="otp-send-row">
-            <input type="text" id="otpMobileInput" class="form-control" maxlength="10" placeholder="98XXXXXXXX" inputmode="numeric" />
+            <input type="text" id="otpMobileInput" class="form-control" maxlength="10" placeholder="98XXXXXXXX"
+              inputmode="numeric" />
             <button type="button" class="btn-primary" id="sendOtpBtn">Send OTP</button>
           </div>
         </div>
@@ -1348,7 +1487,8 @@
         <div class="field-group" style="margin-top: 14px;">
           <label for="otpBox1"><span>4-Digit OTP Code</span></label>
           <div class="otp-boxes-row">
-            <input type="text" id="otpBox1" class="form-control otp-digit-input" maxlength="1" inputmode="numeric" autocomplete="one-time-code" />
+            <input type="text" id="otpBox1" class="form-control otp-digit-input" maxlength="1" inputmode="numeric"
+              autocomplete="one-time-code" />
             <input type="text" id="otpBox2" class="form-control otp-digit-input" maxlength="1" inputmode="numeric" />
             <input type="text" id="otpBox3" class="form-control otp-digit-input" maxlength="1" inputmode="numeric" />
             <input type="text" id="otpBox4" class="form-control otp-digit-input" maxlength="1" inputmode="numeric" />
@@ -1365,14 +1505,16 @@
   </div>
 
   <!-- Nepali Romanized Typing Cheat-Sheet Modal -->
-  <div id="nepaliHelpModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="nepaliHelpTitle">
+  <div id="nepaliHelpModal" class="modal-backdrop hidden" role="dialog" aria-modal="true"
+    aria-labelledby="nepaliHelpTitle">
     <div class="modal-card modal-sm">
       <div class="modal-head">
         <div>
           <h3 id="nepaliHelpTitle">Romanized Nepali Typing Guide</h3>
           <p class="modal-sub">Type English phonetics and press Space</p>
         </div>
-        <button type="button" class="icon-btn modal-close" data-close-modal="nepaliHelpModal" aria-label="Close">✕</button>
+        <button type="button" class="icon-btn modal-close" data-close-modal="nepaliHelpModal"
+          aria-label="Close">✕</button>
       </div>
       <div class="modal-body">
         <div class="cheat-grid">
@@ -1390,11 +1532,44 @@
           <div><code>12345</code> → १२३४५</div>
         </div>
         <p class="field-hint" style="margin-top: 12px;">
-          Tip: If you already use a system Nepali keyboard (e.g. macOS/Windows Nepali IME), simply switch off <strong>Romanized → नेपाली</strong> in the top bar.
+          Tip: If you already use a system Nepali keyboard (e.g. macOS/Windows Nepali IME), simply switch off
+          <strong>Romanized → नेपाली</strong> in the top bar.
         </p>
       </div>
       <div class="modal-foot">
         <button type="button" class="btn-primary" data-close-modal="nepaliHelpModal">Got it</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Same-page Receipt Print Modal -->
+  <div id="receiptPrintModal" class="modal-backdrop hidden" role="dialog" aria-modal="true"
+    aria-labelledby="receiptPrintTitle">
+    <div class="modal-card modal-receipt">
+      <div class="modal-head receipt-modal-head">
+        <div class="receipt-head-info">
+          <span class="receipt-head-badge">✓ Submitted</span>
+          <div>
+            <h3 id="receiptPrintTitle">NID Pre-Enrollment Receipt</h3>
+            <p class="modal-sub" id="receiptPrintSub">Reference: — · Ready to Print</p>
+          </div>
+        </div>
+        <button type="button" class="icon-btn modal-close receipt-close-x" id="receiptCloseTopBtn"
+          aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body receipt-modal-body">
+        <div class="receipt-paper-stage">
+          <iframe id="receiptPrintFrame" class="receipt-print-frame"
+            title="NID Pre-Enrollment Receipt Preview"></iframe>
+        </div>
+      </div>
+      <div class="modal-foot receipt-modal-foot">
+        <span class="receipt-foot-hint">Press <strong>Enter</strong> or click Print — returns to Dashboard automatically
+          after printing.</span>
+        <div class="receipt-foot-actions">
+          <button type="button" class="btn-secondary" id="receiptCloseModalBtn">Close</button>
+          <button type="button" class="btn-primary btn-print-cta" id="receiptPrintModalBtn">🖨 Print Receipt</button>
+        </div>
       </div>
     </div>
   </div>
@@ -1426,4 +1601,5 @@
   <script src="js/nepali-utils.js"></script>
   <script src="js/app.js"></script>
 </body>
+
 </html>

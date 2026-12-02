@@ -4,6 +4,7 @@
   const STORAGE_KEY = 'nid_pre_enrollment_draft_v1';
   const RECORDS_KEY = 'nid_studio_records_v1';
   const PORTAL_SESSION_KEY = 'nid_portal_session_v1';
+  const UI_PREFS_KEY = 'nid_studio_ui_prefs_v1';
   const DEFAULT_APPOINTMENT_LOCATION = '114000A'; // DAO Sunsari
   const DATA = window.NID_DATA;
   const NU = window.NepaliUtils;
@@ -16,50 +17,168 @@
   let autoOtpInFlight = false;
   let requireOtpEntryLock = false;
   let bsCalState = null;
+  let dashStatusFilter = 'all';
+  let editingContext = null;
+  let triggerAppointmentAutoSearch = null;
 
-  function loadStoredPortalSession() {
-    try {
-      const raw = localStorage.getItem(PORTAL_SESSION_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        return {
-          verified: Boolean(parsed.verified),
-          mobileNumber: parsed.mobileNumber || '',
-          sessionToken: parsed.sessionToken || '',
-          cookieString: parsed.cookieString || '',
-          holidays: new Set(Array.isArray(parsed.holidays) ? parsed.holidays : [])
-        };
+  // Database-ready persistence adapter (backed by localStorage; swap methods to API calls when DB is added)
+  const StudioStorageAdapter = {
+    loadSession() {
+      try {
+        const raw = localStorage.getItem(PORTAL_SESSION_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          return {
+            verified: Boolean(parsed.verified),
+            mobileNumber: parsed.mobileNumber || '',
+            sessionToken: parsed.sessionToken || '',
+            cookieString: parsed.cookieString || '',
+            holidays: new Set(Array.isArray(parsed.holidays) ? parsed.holidays : [])
+          };
+        }
+      } catch {
+        // ignore
       }
-    } catch {
-      // ignore
+      return {
+        verified: sessionStorage.getItem('nid_portal_verified') === '1',
+        mobileNumber: sessionStorage.getItem('nid_portal_mobile') || '',
+        sessionToken: sessionStorage.getItem('nid_session_token') || '',
+        cookieString: '',
+        holidays: new Set(JSON.parse(sessionStorage.getItem('nid_portal_holidays') || '[]'))
+      };
+    },
+    saveSession(sessionObj) {
+      const payload = {
+        verified: Boolean(sessionObj.verified),
+        mobileNumber: sessionObj.mobileNumber || '',
+        sessionToken: sessionObj.sessionToken || '',
+        cookieString: sessionObj.cookieString || '',
+        holidays: Array.from(sessionObj.holidays || []),
+        updatedAt: new Date().toISOString()
+      };
+      localStorage.setItem(PORTAL_SESSION_KEY, JSON.stringify(payload));
+      if (payload.verified) sessionStorage.setItem('nid_portal_verified', '1');
+      else sessionStorage.removeItem('nid_portal_verified');
+      if (payload.mobileNumber) sessionStorage.setItem('nid_portal_mobile', payload.mobileNumber);
+      else sessionStorage.removeItem('nid_portal_mobile');
+      if (payload.sessionToken) sessionStorage.setItem('nid_session_token', payload.sessionToken);
+      else sessionStorage.removeItem('nid_session_token');
+      sessionStorage.setItem('nid_portal_holidays', JSON.stringify(payload.holidays));
+    },
+    loadRecords() {
+      try {
+        const raw = localStorage.getItem(RECORDS_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    },
+    saveRecords(list) {
+      try {
+        localStorage.setItem(RECORDS_KEY, JSON.stringify(list.slice(0, 100)));
+      } catch {
+        const trimmed = list.slice(0, 60).map((r, idx) => (idx > 15 ? { ...r, receiptHtml: '' } : r));
+        localStorage.setItem(RECORDS_KEY, JSON.stringify(trimmed));
+      }
+    },
+    loadUiPrefs() {
+      try {
+        const raw = localStorage.getItem(UI_PREFS_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return {
+          showStats: parsed.showStats !== undefined ? Boolean(parsed.showStats) : true
+        };
+      } catch {
+        return { showStats: true };
+      }
+    },
+    saveUiPrefs(prefs) {
+      const next = {
+        showStats: Boolean(prefs && prefs.showStats),
+        updatedAt: new Date().toISOString()
+      };
+      localStorage.setItem(UI_PREFS_KEY, JSON.stringify(next));
+    },
+    async syncRecordToDb(record) {
+      if (!record || !record.id) return false;
+      try {
+        const resp = await fetch('/api/db/records', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ record })
+        });
+        const data = await resp.json();
+        return Boolean(resp.ok && data.ok && data.dbSaved);
+      } catch {
+        return false;
+      }
+    },
+    async deleteRecordFromDb(id) {
+      if (!id) return false;
+      try {
+        const resp = await fetch(`/api/db/records?id=${encodeURIComponent(id)}`, {
+          method: 'DELETE'
+        });
+        const data = await resp.json();
+        return Boolean(resp.ok && data.ok && data.dbDeleted);
+      } catch {
+        return false;
+      }
+    },
+    async syncUiPrefsToDb(prefs) {
+      try {
+        const resp = await fetch('/api/db/prefs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ showStats: Boolean(prefs && prefs.showStats) })
+        });
+        const data = await resp.json();
+        return Boolean(resp.ok && data.ok && data.dbSaved);
+      } catch {
+        return false;
+      }
+    },
+    async syncFromDb() {
+      try {
+        const [recResp, prefsResp] = await Promise.all([
+          fetch('/api/db/records'),
+          fetch('/api/db/prefs')
+        ]);
+        if (prefsResp.ok) {
+          const prefsData = await prefsResp.json();
+          if (prefsData.ok && prefsData.dbConnected && prefsData.prefs) {
+            uiPrefs.showStats = Boolean(prefsData.prefs.showStats);
+            this.saveUiPrefs(uiPrefs);
+            applyDashboardStatsVisibility();
+          }
+        }
+        if (recResp.ok) {
+          const recData = await recResp.json();
+          if (recData.ok && recData.dbConnected && Array.isArray(recData.records)) {
+            if (recData.records.length > 0) {
+              this.saveRecords(recData.records);
+              renderDashboard();
+            } else {
+              const localList = this.loadRecords();
+              if (localList.length > 0) {
+                await Promise.all(localList.map((item) => this.syncRecordToDb(item)));
+              }
+            }
+          }
+        }
+      } catch {
+        // Offline / local fallback already loaded from localStorage
+      }
     }
-    return {
-      verified: sessionStorage.getItem('nid_portal_verified') === '1',
-      mobileNumber: sessionStorage.getItem('nid_portal_mobile') || '',
-      sessionToken: sessionStorage.getItem('nid_session_token') || '',
-      cookieString: '',
-      holidays: new Set(JSON.parse(sessionStorage.getItem('nid_portal_holidays') || '[]'))
-    };
-  }
+  };
 
-  const portalSession = loadStoredPortalSession();
+  let uiPrefs = StudioStorageAdapter.loadUiPrefs();
+
+  const portalSession = StudioStorageAdapter.loadSession();
 
   function persistPortalSession() {
-    const payload = {
-      verified: portalSession.verified,
-      mobileNumber: portalSession.mobileNumber,
-      sessionToken: portalSession.sessionToken,
-      cookieString: portalSession.cookieString,
-      holidays: Array.from(portalSession.holidays)
-    };
-    localStorage.setItem(PORTAL_SESSION_KEY, JSON.stringify(payload));
-    if (portalSession.verified) sessionStorage.setItem('nid_portal_verified', '1');
-    else sessionStorage.removeItem('nid_portal_verified');
-    if (portalSession.mobileNumber) sessionStorage.setItem('nid_portal_mobile', portalSession.mobileNumber);
-    else sessionStorage.removeItem('nid_portal_mobile');
-    if (portalSession.sessionToken) sessionStorage.setItem('nid_session_token', portalSession.sessionToken);
-    else sessionStorage.removeItem('nid_session_token');
-    sessionStorage.setItem('nid_portal_holidays', JSON.stringify(payload.holidays));
+    StudioStorageAdapter.saveSession(portalSession);
   }
 
   function addPortalHolidays(list) {
@@ -98,15 +217,7 @@
     const lbl = $('portalAuthLabel');
     if (btn && lbl) {
       btn.classList.toggle('verified', portalSession.verified);
-      lbl.textContent = statusOverrideText || (portalSession.verified ? 'Portal Live ✓' : 'Verify OTP');
-    }
-    if ($('dashSessionState')) {
-      $('dashSessionState').textContent = statusOverrideText || (portalSession.verified ? 'Active & Alive ✓' : 'Expired / Offline');
-    }
-    if ($('dashSessionMobile')) {
-      $('dashSessionMobile').textContent = portalSession.verified
-        ? `Mobile: ${portalSession.mobileNumber || 'Verified'}`
-        : 'Click Verify OTP or import a token';
+      lbl.textContent = statusOverrideText || (portalSession.verified ? 'Live ✓' : 'OTP');
     }
     if ($('sessionTokenDisplay')) {
       $('sessionTokenDisplay').value = portalSession.verified ? portalSession.sessionToken || portalSession.cookieString || '' : '';
@@ -998,7 +1109,6 @@
       hint.textContent = bsNp ? `BS: ${bsNp} · AD: ${val}` : 'Select a working day in BS (Sun–Fri).';
     }
   }
-  }
 
   // ==================== ROMANIZED NEPALI HELPER & NEPALI-ONLY GUARD ====================
   function stripAsciiLettersPreserveCursor(input) {
@@ -1294,6 +1404,10 @@
     searchBtn.addEventListener('click', () => {
       searchSlots({ startDate: $('appointmentDate').value || getTodayWorkingYmd(), autoAdvance: false });
     });
+
+    triggerAppointmentAutoSearch = () => {
+      searchSlots({ startDate: getTodayWorkingYmd(), autoAdvance: true });
+    };
 
     $('clearSlotBtn').addEventListener('click', () => {
       $('appointmentTimeSlot').value = '';
@@ -1766,8 +1880,33 @@
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
-    // Auto-focus the first visible field of the active step
+    // Auto-focus & auto-trigger per step
     setTimeout(() => {
+      if (currentStep === 3) {
+        if (!$('appointmentLocation').value) {
+          $('appointmentLocation').value = DEFAULT_APPOINTMENT_LOCATION;
+          syncSearchSelect($('appointmentLocation'));
+        }
+        if (
+          !$('appointmentTimeSlot').value &&
+          $('appointmentLocation').value &&
+          $('appointmentLocation').value !== '335000D' &&
+          typeof triggerAppointmentAutoSearch === 'function'
+        ) {
+          triggerAppointmentAutoSearch();
+          return;
+        }
+        if ($('appointmentTimeSlot').value && $('nextBtn')) {
+          $('nextBtn').focus({ preventScroll: true });
+          return;
+        }
+      }
+
+      if (currentStep === 4 && $('submitBtn')) {
+        $('submitBtn').focus({ preventScroll: true });
+        return;
+      }
+
       const activeTab = tabs[currentStep];
       if (!activeTab) return;
       const firstField = Array.from(
@@ -1940,51 +2079,9 @@
       });
       saveDraft(true);
 
-      // Automatically download AND open receipt page
-      if (lastReceiptHtml) {
-        triggerReceiptDownload(lastReceiptHtml, lastReceiptFilename);
-        openReceiptInNewWindow(lastReceiptHtml);
-      }
-
-      const fullName = [getLabelText('firstName'), getLabelText('middleName'), getLabelText('lastName')].filter(Boolean).join(' ');
-      const fullNameNp = [getLabelText('firstNameLoc'), getLabelText('middleNameLoc'), getLabelText('lastNameLoc')].filter(Boolean).join(' ');
-      const location = getLabelText('appointmentLocation');
-      const apDate = payload.appointmentDate || getLabelText('appointmentDate');
-      const apSlot = getLabelText('appointmentTimeSlot');
-      const secondaryPh = getLabelText('secondaryPhone');
-
-      $('downloadReceiptBtn').classList.toggle('hidden', !lastReceiptHtml);
-      $('openReceiptBtn').classList.toggle('hidden', !lastReceiptHtml);
-
-      $('successModalBody').innerHTML = `
-        <p>Your application has been submitted to the NID Pre-Enrollment Portal and your receipt has been downloaded.</p>
-        <div class="subcard" style="margin-top: 12px;">
-          <div class="preview-grid" style="padding: 4px 0;">
-            <div class="preview-item">
-              <span class="preview-label">Reference No.</span>
-              <span class="preview-value" style="font-family: monospace; font-size: 16px;">${escapeHtml(reqNo)}</span>
-            </div>
-            <div class="preview-item">
-              <span class="preview-label">Applicant Name</span>
-              <span class="preview-value">${escapeHtml(fullName)} (${escapeHtml(fullNameNp)})</span>
-            </div>
-            <div class="preview-item">
-              <span class="preview-label">Appointment Location</span>
-              <span class="preview-value">${escapeHtml(location)}</span>
-            </div>
-            <div class="preview-item">
-              <span class="preview-label">Date (BS) &amp; Time Slot</span>
-              <span class="preview-value">${escapeHtml(apDate)} · ${escapeHtml(apSlot)}</span>
-            </div>
-            ${secondaryPh ? `<div class="preview-item"><span class="preview-label">Secondary Phone (For Call)</span><span class="preview-value">${escapeHtml(secondaryPh)}</span></div>` : ''}
-          </div>
-        </div>
-        <p class="field-hint" style="margin-top: 12px;">
-          Please bring your original Citizenship Certificate and the printed NID receipt on your biometric appointment date.
-        </p>
-      `;
-      openModal('successModal');
-      showToast(`Submitted! Receipt downloaded (${lastReceiptFilename}).`);
+      // Directly open OS/browser printer dialog without showing any popup modal, then return to Dashboard
+      printReceiptDirectly(lastReceiptHtml, { returnToDashboard: true });
+      showToast(`Submitted (${reqNo}). Opening printer...`);
     } catch (err) {
       showToast(`Submission network error: ${err.message}`);
     } finally {
@@ -2007,9 +2104,10 @@
     });
     data._requestNumber = $('requestNumber').value;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-    upsertStudioRecord('draft', { formData: data });
+    // Only record an "In Progress" entry on the Dashboard when the user explicitly clicks Save as Draft
     if (!silent) {
-      showToast(`Draft saved · Reference No. ${$('requestNumber').value}`);
+      upsertStudioRecord('draft', { formData: data, explicitSave: true });
+      showToast(`Saved as Draft (In Progress) · Ref ${$('requestNumber').value}`);
     }
   }
 
@@ -2096,6 +2194,9 @@
 
   function clearAllFormFields(keepRequestNumber = false) {
     localStorage.removeItem(STORAGE_KEY);
+    if (keepRequestNumber !== true) {
+      editingContext = null;
+    }
     const preservedReq = keepRequestNumber === true ? $('requestNumber').value : '';
     $('regForm').reset();
     $('requestNumber').value = preservedReq || generateRequestNumber();
@@ -2437,6 +2538,7 @@
         verifyBtn.textContent = 'Verifying...';
         setOtpStatus('Verifying OTP & initializing new enrollment session...');
         try {
+          const mob = (mobileInput.value || '').replace(/\D/g, '');
           const resp = await apiFetch('/api/otp/verify', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -2444,7 +2546,8 @@
               otpBox1: digits[0],
               otpBox2: digits[1],
               otpBox3: digits[2],
-              otpBox4: digits[3]
+              otpBox4: digits[3],
+              mobileNumber: mob
             })
           });
           const data = await resp.json();
@@ -2456,9 +2559,8 @@
             if (otpBoxes[0]) otpBoxes[0].focus();
             return;
           }
-          const mob = (mobileInput.value || '').replace(/\D/g, '');
           setPortalVerified(true, {
-            mobileNumber: mob,
+            mobileNumber: mob || data.mobileNumber || '',
             sessionToken: data.sessionToken || portalSession.sessionToken,
             cookieString: data.cookieString || portalSession.cookieString
           });
@@ -2511,24 +2613,52 @@
   }
 
   // ==================== STUDIO RECORDS & DASHBOARD ====================
-  function loadStudioRecords() {
-    try {
-      const raw = localStorage.getItem(RECORDS_KEY);
-      const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
+  const TRACKED_FIELD_LABELS = {
+    firstName: 'First Name',
+    middleName: 'Middle Name',
+    lastName: 'Last Name',
+    firstNameLoc: 'पहिलो नाम',
+    lastNameLoc: 'थर',
+    dobLoc: 'DOB (BS)',
+    ccType: 'Citizenship Type',
+    ccNumberLoc: 'Citizenship No.',
+    ccIssuingDistrict: 'Issuing District',
+    ccIssuingDateLoc: 'Issue Date',
+    gender: 'Gender',
+    maritalStatus: 'Marital Status',
+    fatherStatus: 'Father Status',
+    mobilePhone: 'Mobile No.',
+    secondaryPhone: 'Secondary Call No.',
+    permState: 'Perm Province',
+    permDistrict: 'Perm District',
+    permRurMun: 'Perm Local Level',
+    permWardLoc: 'Perm Ward',
+    permVillageTolLoc: 'Perm Tole',
+    fatherFirstName: 'Father Name',
+    motherFirstName: 'Mother Name',
+    spouseFirstName: 'Spouse Name',
+    appointmentLocation: 'Appointment Center',
+    appointmentDate: 'Appointment Date',
+    appointmentTimeSlot: 'Time Slot'
+  };
+
+  function computeChangedFieldLabels(oldData, newData) {
+    if (!oldData || !newData) return [];
+    const changed = [];
+    for (const [key, label] of Object.entries(TRACKED_FIELD_LABELS)) {
+      const a = String(oldData[key] == null ? '' : oldData[key]).trim();
+      const b = String(newData[key] == null ? '' : newData[key]).trim();
+      if (a !== b) changed.push(label);
     }
+    return changed;
+  }
+
+  function loadStudioRecords() {
+    return StudioStorageAdapter.loadRecords();
   }
 
   function saveStudioRecords(list) {
-    try {
-      localStorage.setItem(RECORDS_KEY, JSON.stringify(list.slice(0, 100)));
-    } catch {
-      // If localStorage quota is tight due to large HTML receipts, strip old receiptHtml keeping formData
-      const trimmed = list.slice(0, 60).map((r, idx) => (idx > 15 ? { ...r, receiptHtml: '' } : r));
-      localStorage.setItem(RECORDS_KEY, JSON.stringify(trimmed));
-    }
+    StudioStorageAdapter.saveRecords(list);
   }
 
   function snapshotCurrentFormValues() {
@@ -2564,23 +2694,62 @@
 
     const records = loadStudioRecords();
     const nowIso = new Date().toISOString();
-    const existingIdx = records.findIndex((r) => r.requestNumber === reqNo);
+    const nowBs = NU.adToBs(nowIso.slice(0, 10)) || '';
 
-    // Keep submitted records intact unless explicitly re-submitted
-    if (existingIdx >= 0 && records[existingIdx].status === 'submitted' && status === 'draft') {
-      renderDashboard();
-      return;
+    // Match either by editingContext.sourceId (when editing an existing row with a new reference no.)
+    // or by matching requestNumber
+    let existingIdx = -1;
+    if (editingContext && editingContext.sourceId) {
+      existingIdx = records.findIndex((r) => r.id === editingContext.sourceId);
     }
+    if (existingIdx < 0) {
+      existingIdx = records.findIndex((r) => r.requestNumber === reqNo);
+    }
+
+    const existing = existingIdx >= 0 ? records[existingIdx] : null;
+    const prevUpdates = existing && Array.isArray(existing.updates) ? existing.updates.slice() : [];
+    const baseline =
+      editingContext && editingContext.baselineFormData
+        ? editingContext.baselineFormData
+        : existing
+        ? existing.formData
+        : null;
+    const changedFields = baseline ? computeChangedFieldLabels(baseline, formData) : [];
+
+    const actionLabel =
+      status === 'submitted'
+        ? existing
+          ? changedFields.length
+            ? 'Edited & Submitted'
+            : 'Re-submitted'
+          : 'Submitted'
+        : existing
+        ? changedFields.length
+          ? 'Updated Draft'
+          : 'Saved Draft'
+        : 'Saved Draft';
+
+    prevUpdates.unshift({
+      at: nowIso,
+      bsDate: nowBs,
+      action: actionLabel,
+      referenceNumber: reqNo,
+      previousReferenceNumber:
+        existing && existing.requestNumber && existing.requestNumber !== reqNo ? existing.requestNumber : '',
+      changedFields
+    });
 
     const locObj = DATA.appointmentLocations.find(([c]) => c === formData.appointmentLocation);
     const apLocLabel = locObj ? locObj[1].split(' / ')[0] : formData.appointmentLocation || '';
 
     const record = {
-      id: existingIdx >= 0 ? records[existingIdx].id : `rec_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      id: existing ? existing.id : `rec_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       requestNumber: reqNo,
       status,
       applicantNameEn: [formData.firstName, formData.middleName, formData.lastName].filter(Boolean).join(' '),
       applicantNameNp: [formData.firstNameLoc, formData.middleNameLoc, formData.lastNameLoc].filter(Boolean).join(' '),
+      dobLoc: formData.dobLoc || '',
+      dob: formData.dob || '',
       citizenshipNo: formData.ccNumberLoc || '',
       mobilePhone: formData.mobilePhone || '',
       secondaryPhone: formData.secondaryPhone || '',
@@ -2588,10 +2757,12 @@
       appointmentDateBs: formData.appointmentDateBs || (formData.appointmentDate ? NU.toDevanagariDigits(NU.adToBs(formData.appointmentDate)) : ''),
       appointmentTimeSlot: formData.appointmentTimeSlot || '',
       updatedAt: nowIso,
-      submittedAt: status === 'submitted' ? nowIso : existingIdx >= 0 ? records[existingIdx].submittedAt : '',
+      updatedBsDate: nowBs,
+      submittedAt: status === 'submitted' ? nowIso : existing ? existing.submittedAt : '',
+      updates: prevUpdates.slice(0, 20),
       formData,
-      receiptData: extra.receiptData !== undefined ? extra.receiptData : existingIdx >= 0 ? records[existingIdx].receiptData : null,
-      receiptHtml: extra.receiptHtml !== undefined ? extra.receiptHtml : existingIdx >= 0 ? records[existingIdx].receiptHtml : ''
+      receiptData: extra.receiptData !== undefined ? extra.receiptData : existing ? existing.receiptData : null,
+      receiptHtml: extra.receiptHtml !== undefined ? extra.receiptHtml : existing ? existing.receiptHtml : ''
     };
 
     if (existingIdx >= 0) {
@@ -2599,6 +2770,13 @@
     }
     records.unshift(record);
     saveStudioRecords(records);
+    StudioStorageAdapter.syncRecordToDb(record);
+    if (status === 'submitted') {
+      editingContext = null;
+    } else if (editingContext) {
+      editingContext.sourceId = record.id;
+      editingContext.baselineFormData = { ...formData };
+    }
     renderDashboard();
   }
 
@@ -2612,12 +2790,27 @@
     }
   }
 
+  function applyDashboardStatsVisibility() {
+    const grid = $('dashStatsGrid');
+    if (!grid) return;
+    grid.classList.toggle('hidden', !uiPrefs.showStats);
+  }
+
+  function toggleDashboardStats() {
+    uiPrefs.showStats = !uiPrefs.showStats;
+    StudioStorageAdapter.saveUiPrefs(uiPrefs);
+    StudioStorageAdapter.syncUiPrefsToDb(uiPrefs);
+    applyDashboardStatsVisibility();
+    showToast(uiPrefs.showStats ? 'Dashboard counts shown (Ctrl+G)' : 'Dashboard counts hidden (Ctrl+G)');
+  }
+
   function showDashboardView(show) {
     const dash = $('dashboardView');
     const form = $('regForm');
     const stepper = document.querySelector('.stepper');
     const actionBar = document.querySelector('.action-bar');
     const toggleBtn = $('toggleDashboardBtn');
+    const newBtn = $('dashNewFormBtn');
     if (!dash || !form) return;
 
     dash.classList.toggle('hidden', !show);
@@ -2625,106 +2818,308 @@
     if (stepper) stepper.classList.toggle('hidden', show);
     if (actionBar) actionBar.classList.toggle('hidden', show);
     if ($('validationBanner') && show) $('validationBanner').classList.add('hidden');
-    if (toggleBtn) toggleBtn.classList.toggle('verified', show);
+    // Remove Dashboard button when inside Dashboard; show + New Enrollment in nav only in Dashboard
+    if (toggleBtn) toggleBtn.classList.toggle('hidden', show);
+    if (newBtn) newBtn.classList.toggle('hidden', !show);
 
     if (show) {
+      applyDashboardStatsVisibility();
       renderDashboard();
       updatePortalBadge();
     }
   }
 
+  function printReceiptDirectly(html, { returnToDashboard = true } = {}) {
+    const cleanHtml = String(html || '<p style="padding:20px;">Receipt unavailable</p>').replace(
+      '</head>',
+      '<style>.nid-download-toolbar{display:none !important;}</style></head>'
+    );
+
+    const oldFrame = document.getElementById('directPrintFrame');
+    if (oldFrame) oldFrame.remove();
+
+    const frame = document.createElement('iframe');
+    frame.id = 'directPrintFrame';
+    frame.style.position = 'fixed';
+    frame.style.right = '0';
+    frame.style.bottom = '0';
+    frame.style.width = '0';
+    frame.style.height = '0';
+    frame.style.border = '0';
+    frame.style.opacity = '0';
+    frame.style.pointerEvents = 'none';
+
+    let finished = false;
+    const finishPrint = () => {
+      if (finished) return;
+      finished = true;
+      setTimeout(() => {
+        if (frame.parentNode) frame.remove();
+      }, 400);
+      if (returnToDashboard) {
+        showDashboardView(true);
+        showToast('Returned to Dashboard.');
+      }
+    };
+
+    frame.onload = () => {
+      const win = frame.contentWindow;
+      if (!win) {
+        finishPrint();
+        return;
+      }
+      win.onafterprint = finishPrint;
+      setTimeout(() => {
+        try {
+          win.focus();
+          win.print();
+          window.addEventListener(
+            'focus',
+            () => {
+              setTimeout(finishPrint, 350);
+            },
+            { once: true }
+          );
+        } catch {
+          finishPrint();
+        }
+      }, 60);
+    };
+
+    document.body.appendChild(frame);
+    frame.srcdoc = cleanHtml;
+  }
+
+  function openReceiptPrintModal(html, reqNo = '') {
+    const frame = $('receiptPrintFrame');
+    const sub = $('receiptPrintSub');
+    const printBtn = $('receiptPrintModalBtn');
+    if (sub) sub.textContent = `Reference: ${reqNo || ($('requestNumber') && $('requestNumber').value) || '—'} · Ready to Print`;
+
+    if (frame) {
+      // Hide extra sticky download bar when rendered inside the popup iframe
+      const cleanHtml = String(html || '<p style="padding:20px;">Receipt unavailable</p>').replace(
+        '</head>',
+        '<style>.nid-download-toolbar{display:none !important;}</style></head>'
+      );
+      frame.srcdoc = cleanHtml;
+    }
+
+    openModal('receiptPrintModal');
+    setTimeout(() => {
+      if (printBtn) printBtn.focus();
+    }, 50);
+  }
+
+  function setupReceiptPrintModal() {
+    const printBtn = $('receiptPrintModalBtn');
+    const closeBtn = $('receiptCloseModalBtn');
+    const topCloseBtn = $('receiptCloseTopBtn');
+    const frame = $('receiptPrintFrame');
+
+    function closeAndStay() {
+      closeModal('receiptPrintModal');
+    }
+
+    if (closeBtn) closeBtn.addEventListener('click', closeAndStay);
+    if (topCloseBtn) topCloseBtn.addEventListener('click', closeAndStay);
+
+    if (printBtn && frame) {
+      printBtn.addEventListener('click', () => {
+        const win = frame.contentWindow;
+        if (!win) return;
+
+        let returned = false;
+        const finishAfterPrint = () => {
+          if (returned) return;
+          returned = true;
+          closeModal('receiptPrintModal');
+          showDashboardView(true);
+          showToast('Receipt printed — returned to Dashboard.');
+        };
+
+        win.onafterprint = finishAfterPrint;
+        window.addEventListener(
+          'focus',
+          () => {
+            setTimeout(() => {
+              if (!returned && !$('receiptPrintModal').classList.contains('hidden')) {
+                finishAfterPrint();
+              }
+            }, 350);
+          },
+          { once: true }
+        );
+
+        win.focus();
+        win.print();
+      });
+    }
+  }
+
+  function getRecordSortableBsDate(rec) {
+    const ap = NU.toAsciiDigits(rec.appointmentDateBs || '');
+    if (/^\d{4}-\d{2}-\d{2}$/.test(ap)) return ap;
+    if (rec.updatedBsDate) return NU.toAsciiDigits(rec.updatedBsDate);
+    const iso = (rec.submittedAt || rec.updatedAt || '').slice(0, 10);
+    return iso ? NU.adToBs(iso) || iso : '';
+  }
+
   function renderDashboard() {
     const records = loadStudioRecords();
     const query = ($('dashboardSearchInput') ? $('dashboardSearchInput').value : '').trim().toLowerCase();
-    const filtered = !query
-      ? records
-      : records.filter((r) => {
-          const hay = [
-            r.requestNumber,
-            r.applicantNameEn,
-            r.applicantNameNp,
-            r.citizenshipNo,
-            r.mobilePhone,
-            r.secondaryPhone,
-            r.appointmentLocationLabel
-          ]
-            .join(' ')
-            .toLowerCase();
-          return hay.includes(query);
-        });
+    const dateFilterAscii = NU.toAsciiDigits($('dashDateFilterBs') ? $('dashDateFilterBs').value : '').trim();
+    const sortMode = $('dashSortSelect') ? $('dashSortSelect').value : 'recent';
 
-    const drafts = filtered.filter((r) => r.status !== 'submitted');
-    const submitted = filtered.filter((r) => r.status === 'submitted');
+    const filtered = records.filter((r) => {
+      if (dashStatusFilter === 'draft' && r.status === 'submitted') return false;
+      if (dashStatusFilter === 'submitted' && r.status !== 'submitted') return false;
+
+      if (query) {
+        const qAscii = NU.toAsciiDigits(query);
+        const hay = [
+          r.requestNumber,
+          r.applicantNameEn,
+          r.applicantNameNp,
+          r.dobLoc,
+          NU.toAsciiDigits(r.dobLoc || ''),
+          r.dob,
+          r.citizenshipNo,
+          NU.toAsciiDigits(r.citizenshipNo || ''),
+          r.mobilePhone,
+          r.secondaryPhone,
+          r.appointmentLocationLabel,
+          r.appointmentDateBs,
+          NU.toAsciiDigits(r.appointmentDateBs || ''),
+          r.appointmentTimeSlot
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(query) && !hay.includes(qAscii)) return false;
+      }
+
+      if (dateFilterAscii.length >= 4) {
+        const candidates = [
+          NU.toAsciiDigits(r.appointmentDateBs || ''),
+          NU.toAsciiDigits(r.updatedBsDate || ''),
+          NU.toAsciiDigits(r.dobLoc || ''),
+          r.submittedAt ? NU.adToBs(r.submittedAt.slice(0, 10)) : '',
+          r.updatedAt ? NU.adToBs(r.updatedAt.slice(0, 10)) : ''
+        ];
+        if (!candidates.some((d) => d && d.includes(dateFilterAscii))) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+
+    // Order unified table: In Progress (drafts) at top, Done (submitted) below
+    filtered.sort((a, b) => {
+      const aDone = a.status === 'submitted' ? 1 : 0;
+      const bDone = b.status === 'submitted' ? 1 : 0;
+      if (aDone !== bDone) return aDone - bDone;
+      if (sortMode === 'dateDesc') {
+        return getRecordSortableBsDate(b).localeCompare(getRecordSortableBsDate(a));
+      }
+      if (sortMode === 'dateAsc') {
+        return getRecordSortableBsDate(a).localeCompare(getRecordSortableBsDate(b));
+      }
+      return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+    });
+
     const allDraftCount = records.filter((r) => r.status !== 'submitted').length;
     const allSubmittedCount = records.filter((r) => r.status === 'submitted').length;
 
     if ($('dashboardBadge')) $('dashboardBadge').textContent = String(records.length);
+    if ($('dashTotalCount')) $('dashTotalCount').textContent = String(records.length);
+    if ($('dashTabAllCount')) $('dashTabAllCount').textContent = String(records.length);
     if ($('dashDraftCount')) $('dashDraftCount').textContent = String(allDraftCount);
     if ($('dashSubmittedCount')) $('dashSubmittedCount').textContent = String(allSubmittedCount);
-    if ($('draftBadgeCount')) $('draftBadgeCount').textContent = String(drafts.length);
-    if ($('submittedBadgeCount')) $('submittedBadgeCount').textContent = String(submitted.length);
+    if ($('draftBadgeCount')) $('draftBadgeCount').textContent = String(allDraftCount);
+    if ($('submittedBadgeCount')) $('submittedBadgeCount').textContent = String(allSubmittedCount);
 
-    function renderRows(tbodyId, list, isSubmitted) {
-      const tbody = $(tbodyId);
-      if (!tbody) return;
-      tbody.innerHTML = '';
-      if (!list.length) {
-        tbody.innerHTML = `<tr><td colspan="7" class="dash-empty-row">${
-          isSubmitted ? 'No submitted forms recorded yet.' : 'No saved drafts yet.'
-        }</td></tr>`;
-        return;
-      }
+    const tbody = $('unifiedRecordsBody');
+    if (!tbody) return;
+    tbody.innerHTML = '';
 
-      list.forEach((rec) => {
-        const tr = document.createElement('tr');
-        const fullName = [rec.applicantNameEn, rec.applicantNameNp].filter(Boolean).join(' · ') || '(Unnamed)';
-        const phones = [rec.mobilePhone, rec.secondaryPhone ? `Call: ${rec.secondaryPhone}` : ''].filter(Boolean).join('<br>');
-        const appt = [rec.appointmentLocationLabel, rec.appointmentDateBs, rec.appointmentTimeSlot].filter(Boolean).join(' · ') || '-';
-        const timeStr = formatRecordDate(isSubmitted ? rec.submittedAt || rec.updatedAt : rec.updatedAt);
-
-        tr.innerHTML = `
-          <td><strong style="font-family:monospace;">${escapeHtml(rec.requestNumber)}</strong></td>
-          <td>${escapeHtml(fullName)}</td>
-          <td>${escapeHtml(rec.citizenshipNo || '-')}</td>
-          <td>${phones || '-'}</td>
-          <td>${escapeHtml(appt)}</td>
-          <td>${escapeHtml(timeStr)}</td>
-          <td>
-            <div class="dash-actions-cell">
-              <button type="button" class="btn-primary btn-sm dash-edit-btn">Edit</button>
-              ${isSubmitted && rec.receiptHtml ? '<button type="button" class="btn-secondary btn-sm dash-receipt-btn">Receipt</button>' : ''}
-              <button type="button" class="btn-outline btn-sm dash-delete-btn" title="Delete record">✕</button>
-            </div>
-          </td>
-        `;
-
-        tr.querySelector('.dash-edit-btn').addEventListener('click', () => {
-          editRecordWithNewReference(rec);
-        });
-
-        const recBtn = tr.querySelector('.dash-receipt-btn');
-        if (recBtn) {
-          recBtn.addEventListener('click', () => {
-            lastReceiptHtml = rec.receiptHtml;
-            lastReceiptFilename = `NID-Receipt-${rec.requestNumber}.html`;
-            openReceiptInNewWindow(rec.receiptHtml);
-            triggerReceiptDownload(rec.receiptHtml, lastReceiptFilename);
-          });
-        }
-
-        tr.querySelector('.dash-delete-btn').addEventListener('click', () => {
-          const next = loadStudioRecords().filter((r) => r.id !== rec.id);
-          saveStudioRecords(next);
-          renderDashboard();
-          showToast('Record removed.');
-        });
-
-        tbody.appendChild(tr);
-      });
+    if (!filtered.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="dash-empty-row">No applications yet. Click <strong>+ New Enrollment</strong> in the top bar to start.</td></tr>`;
+      return;
     }
 
-    renderRows('draftRecordsBody', drafts, false);
-    renderRows('submittedRecordsBody', submitted, true);
+    filtered.forEach((rec) => {
+      const isDone = rec.status === 'submitted' && Boolean(rec.receiptHtml);
+      const tr = document.createElement('tr');
+      const fullName = rec.applicantNameEn || rec.applicantNameNp || '(Unnamed)';
+      const subName = rec.applicantNameEn && rec.applicantNameNp ? `<div class="activity-meta">${escapeHtml(rec.applicantNameNp)}</div>` : '';
+      const phone = rec.mobilePhone || rec.secondaryPhone || '—';
+      const appt = [rec.appointmentLocationLabel, rec.appointmentDateBs, rec.appointmentTimeSlot].filter(Boolean).join(' · ') || '—';
+      const timeStr = formatRecordDate(isDone ? rec.submittedAt || rec.updatedAt : rec.updatedAt);
+
+      const updatesList = Array.isArray(rec.updates) ? rec.updates : [];
+      const latestUpd = updatesList[0];
+      const changedSummary =
+        latestUpd && Array.isArray(latestUpd.changedFields) && latestUpd.changedFields.length
+          ? `${latestUpd.changedFields.slice(0, 2).join(', ')}${latestUpd.changedFields.length > 2 ? ` +${latestUpd.changedFields.length - 2}` : ''}`
+          : latestUpd
+          ? latestUpd.action
+          : isDone
+          ? 'Submitted'
+          : 'Saved Draft';
+      const historyTooltip = updatesList
+        .slice(0, 6)
+        .map((u) => `${formatRecordDate(u.at)} · ${u.action}${u.changedFields && u.changedFields.length ? ` (${u.changedFields.join(', ')})` : ''}`)
+        .join('\n');
+
+      const statusBadge = isDone
+        ? '<span class="status-pill done">✓ Done</span>'
+        : '<span class="status-pill in-progress">In Progress</span>';
+
+      tr.innerHTML = `
+        <td>${statusBadge}</td>
+        <td><span class="ref-code-badge">${escapeHtml(rec.requestNumber)}</span></td>
+        <td><div>${escapeHtml(fullName)}</div>${subName}</td>
+        <td>${escapeHtml(phone)}</td>
+        <td>${escapeHtml(appt)}</td>
+        <td title="${escapeHtml(historyTooltip)}">
+          <div class="dash-actions-cell" style="justify-content: space-between; align-items: center;">
+            <div>
+              <span class="activity-pill">${escapeHtml(changedSummary)}</span>
+              <div class="activity-meta">${escapeHtml(timeStr)}</div>
+            </div>
+            <div class="dash-actions-cell">
+              <button type="button" class="btn-primary btn-sm dash-edit-btn">Edit</button>
+              ${isDone ? '<button type="button" class="btn-secondary btn-sm dash-receipt-btn">Print</button>' : ''}
+              <button type="button" class="btn-outline btn-sm dash-delete-btn" title="Delete record">✕</button>
+            </div>
+          </div>
+        </td>
+      `;
+
+      tr.querySelector('.dash-edit-btn').addEventListener('click', () => {
+        editRecordWithNewReference(rec);
+      });
+
+      const recBtn = tr.querySelector('.dash-receipt-btn');
+      if (recBtn) {
+        recBtn.addEventListener('click', () => {
+          lastReceiptHtml = rec.receiptHtml;
+          lastReceiptFilename = `NID-Receipt-${rec.requestNumber}.html`;
+          printReceiptDirectly(rec.receiptHtml, { returnToDashboard: false });
+        });
+      }
+
+      tr.querySelector('.dash-delete-btn').addEventListener('click', () => {
+        const next = loadStudioRecords().filter((r) => r.id !== rec.id);
+        saveStudioRecords(next);
+        StudioStorageAdapter.deleteRecordFromDb(rec.id);
+        renderDashboard();
+        showToast('Application removed.');
+      });
+
+      tbody.appendChild(tr);
+    });
   }
 
   async function requestNewEnrollmentReference() {
@@ -2766,6 +3161,14 @@
         cloned.appointmentLocation = DEFAULT_APPOINTMENT_LOCATION;
       }
 
+      // Track edit origin without creating a duplicate draft entry in Dashboard
+      editingContext = {
+        sourceId: record.id,
+        sourceRequestNumber: record.requestNumber,
+        sourceStatus: record.status,
+        baselineFormData: { ...(record.formData || {}) }
+      };
+
       applyFormDataObject(cloned);
       $('requestNumber').value = data.requestNumber;
       $('appointmentTimeSlot').value = '';
@@ -2776,7 +3179,7 @@
       showDashboardView(false);
       maxVisitedStep = 4;
       goToStep(0);
-      showToast(`Loaded form details with new Reference No. ${data.requestNumber}`);
+      showToast(`Editing with new Reference No. ${data.requestNumber}`);
     } catch (err) {
       showToast(`Network error while requesting new reference: ${err.message}`);
     }
@@ -2812,7 +3215,11 @@
       const resp = await apiFetch('/api/session/check');
       const data = await resp.json();
       if (resp.ok && data.ok && data.alive) {
+        if (Array.isArray(data.holidays) && data.holidays.length) {
+          addPortalHolidays(data.holidays);
+        }
         setPortalVerified(true, {
+          mobileNumber: data.mobileNumber !== undefined ? data.mobileNumber : portalSession.mobileNumber,
           sessionToken: data.sessionToken || portalSession.sessionToken,
           cookieString: data.cookieString || portalSession.cookieString
         });
@@ -2833,7 +3240,155 @@
     }
   }
 
+  function setupDashBsDateFilter() {
+    const input = $('dashDateFilterBs');
+    const calBtn = $('dashDateFilterCalBtn');
+    const clearBtn = $('dashDateFilterClearBtn');
+    const popup = $('dashBsCalendarPopup');
+    if (!input || !popup) return;
+
+    let dashCalState = null;
+
+    function renderDashCal() {
+      if (!dashCalState) return;
+      const { year, month } = dashCalState;
+      const daysInMonth = NU.getBsMonthDays(year, month);
+      const firstDayAd = NU.bsToAd(`${year}-${String(month).padStart(2, '0')}-01`);
+      const startWeekday = firstDayAd ? new Date(firstDayAd + 'T00:00:00').getDay() : 0;
+      const todayBsAscii = NU.adToBs(formatDateAscii(new Date()));
+      const selectedBsAscii = NU.toAsciiDigits(input.value.trim());
+      const monthName = (NU.BS_MONTH_NAMES_NP && NU.BS_MONTH_NAMES_NP[month - 1]) || String(month);
+
+      let daysHtml = '';
+      for (let i = 0; i < startWeekday; i++) daysHtml += '<span></span>';
+      for (let d = 1; d <= daysInMonth; d++) {
+        const bsAscii = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const adYmd = NU.bsToAd(bsAscii);
+        const weekday = adYmd ? new Date(adYmd + 'T00:00:00').getDay() : (startWeekday + d - 1) % 7;
+        const classes = ['bs-cal-day'];
+        if (weekday === 6) classes.push('saturday');
+        if (bsAscii === todayBsAscii) classes.push('today');
+        if (bsAscii === selectedBsAscii) classes.push('selected');
+        daysHtml += `<button type="button" class="${classes.join(' ')}" data-dash-bs="${bsAscii}">${NU.toDevanagariDigits(d)}</button>`;
+      }
+
+      popup.innerHTML = `
+        <div class="bs-cal-header">
+          <button type="button" class="bs-cal-nav" data-dash-nav="-1">‹</button>
+          <span class="bs-cal-title">${NU.toDevanagariDigits(year)} ${monthName} (${year})</span>
+          <button type="button" class="bs-cal-nav" data-dash-nav="1">›</button>
+        </div>
+        <div class="bs-cal-weekdays">
+          <span>आइत</span><span>सोम</span><span>मंगल</span><span>बुध</span><span>बिही</span><span>शुक्र</span><span>शनि</span>
+        </div>
+        <div class="bs-cal-days">${daysHtml}</div>
+        <div class="bs-cal-footer">
+          <button type="button" class="btn-chip" data-dash-today="1" style="padding:2px 8px; font-size:11.5px;">आज (Today)</button>
+          <button type="button" class="btn-chip" data-dash-clear="1" style="padding:2px 8px; font-size:11.5px;">Clear Date</button>
+        </div>
+      `;
+
+      popup.querySelectorAll('[data-dash-nav]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          dashCalState.month += Number(btn.dataset.dashNav);
+          if (dashCalState.month < 1) { dashCalState.month = 12; dashCalState.year -= 1; }
+          else if (dashCalState.month > 12) { dashCalState.month = 1; dashCalState.year += 1; }
+          renderDashCal();
+        });
+      });
+
+      const todayBtn = popup.querySelector('[data-dash-today]');
+      if (todayBtn) {
+        todayBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const tb = NU.adToBs(formatDateAscii(new Date())) || '2083-08-16';
+          input.value = NU.toDevanagariDigits(tb);
+          if (clearBtn) clearBtn.classList.remove('hidden');
+          popup.classList.add('hidden');
+          renderDashboard();
+        });
+      }
+
+      const clrBtn = popup.querySelector('[data-dash-clear]');
+      if (clrBtn) {
+        clrBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          input.value = '';
+          if (clearBtn) clearBtn.classList.add('hidden');
+          popup.classList.add('hidden');
+          renderDashboard();
+        });
+      }
+
+      popup.querySelectorAll('[data-dash-bs]').forEach((dayBtn) => {
+        dayBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          input.value = NU.toDevanagariDigits(dayBtn.dataset.dashBs);
+          if (clearBtn) clearBtn.classList.remove('hidden');
+          popup.classList.add('hidden');
+          renderDashboard();
+        });
+      });
+    }
+
+    function openDashPopup() {
+      const curAscii = NU.toAsciiDigits(input.value.trim()) || NU.adToBs(formatDateAscii(new Date())) || '2083-08-16';
+      const pts = curAscii.split('-').map(Number);
+      dashCalState = { year: pts[0] || 2083, month: pts[1] || 8 };
+      renderDashCal();
+      popup.classList.remove('hidden');
+    }
+
+    if (calBtn) {
+      calBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (popup.classList.contains('hidden')) openDashPopup();
+        else popup.classList.add('hidden');
+      });
+    }
+
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        input.value = '';
+        clearBtn.classList.add('hidden');
+        renderDashboard();
+      });
+    }
+
+    input.addEventListener('focus', () => openDashPopup());
+    input.addEventListener('input', () => {
+      const digits = NU.toAsciiDigits(input.value).replace(/\D/g, '').slice(0, 8);
+      let masked = digits;
+      if (digits.length > 4 && digits.length <= 6) masked = `${digits.slice(0, 4)}-${digits.slice(4)}`;
+      else if (digits.length > 6) masked = `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6)}`;
+      input.value = masked ? NU.toDevanagariDigits(masked) : '';
+      if (clearBtn) clearBtn.classList.toggle('hidden', !input.value);
+      renderDashboard();
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!popup.contains(e.target) && e.target !== input && e.target !== calBtn) {
+        popup.classList.add('hidden');
+      }
+    });
+  }
+
   function setupDashboard() {
+    setupDashBsDateFilter();
+    setupReceiptPrintModal();
+    document.querySelectorAll('#dashStatusTabs .dash-tab').forEach((tabBtn) => {
+      tabBtn.addEventListener('click', () => {
+        dashStatusFilter = tabBtn.dataset.statusFilter || 'all';
+        document.querySelectorAll('#dashStatusTabs .dash-tab').forEach((b) => {
+          b.classList.toggle('active', b === tabBtn);
+        });
+        renderDashboard();
+      });
+    });
+    if ($('dashSortSelect')) {
+      $('dashSortSelect').addEventListener('change', renderDashboard);
+    }
     if ($('toggleDashboardBtn')) {
       $('toggleDashboardBtn').addEventListener('click', () => {
         const isHidden = $('dashboardView').classList.contains('hidden');
@@ -2902,6 +3457,13 @@
         }
       });
     }
+    applyDashboardStatsVisibility();
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'g') {
+        e.preventDefault();
+        toggleDashboardStats();
+      }
+    });
     renderDashboard();
   }
 
@@ -2909,8 +3471,12 @@
     setupOtpModal();
     setupDashboard();
     $('saveDraftBtn').addEventListener('click', () => saveDraft(false));
-    $('refreshFormBtn').addEventListener('click', () => clearAllFormFields(false));
-    $('fillDummyBtn').addEventListener('click', fillDummyData);
+    if ($('refreshFormBtn')) {
+      $('refreshFormBtn').addEventListener('click', () => clearAllFormFields(false));
+    }
+    if ($('fillDummyBtn')) {
+      $('fillDummyBtn').addEventListener('click', fillDummyData);
+    }
 
     $('regForm').addEventListener('change', () => saveDraft(true));
 
@@ -2970,6 +3536,7 @@
     setupDraftAndModals();
     loadDraft();
     goToStep(0);
+    StudioStorageAdapter.syncFromDb();
     checkPortalSessionAlive({ openDashboardIfAlive: true });
   });
 })();
