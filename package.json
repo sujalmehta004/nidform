@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "description": "NID Pre-Enrollment Studio Form with Node.js Vercel proxy for enrollment.donidcr.gov.np",
+  "main": "local-server.js",
   "scripts": {
     "start": "node local-server.js",
     "dev": "node local-server.js"

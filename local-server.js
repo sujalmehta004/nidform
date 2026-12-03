@@ -24,6 +24,16 @@ const devicesHandler = require('./api/devices');
 
 const ROOT_DIR = __dirname;
 
+// Explicit static asset paths so serverless tracers (e.g. Vercel @vercel/nft) bundle frontend files
+const STATIC_ASSETS = {
+  '/': path.join(ROOT_DIR, 'index.html'),
+  '/index.html': path.join(ROOT_DIR, 'index.html'),
+  '/css/styles.css': path.join(ROOT_DIR, 'css', 'styles.css'),
+  '/js/app.js': path.join(ROOT_DIR, 'js', 'app.js'),
+  '/js/data.js': path.join(ROOT_DIR, 'js', 'data.js'),
+  '/js/nepali-utils.js': path.join(ROOT_DIR, 'js', 'nepali-utils.js'),
+};
+
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -54,56 +64,83 @@ const API_ROUTES = {
 };
 
 function serveStatic(req, res, pathname) {
-  const safePath = pathname === '/' ? '/index.html' : pathname;
-  const resolved = path.resolve(ROOT_DIR, `.${safePath}`);
-  if (!resolved.startsWith(ROOT_DIR + path.sep) && resolved !== path.join(ROOT_DIR, 'index.html')) {
-    res.statusCode = 403;
-    res.end('Forbidden');
-    return;
-  }
-
-  fs.readFile(resolved, (err, content) => {
-    if (err) {
-      res.statusCode = err.code === 'ENOENT' ? 404 : 500;
-      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-      res.end(err.code === 'ENOENT' ? 'Not found' : 'Internal server error');
-      return;
+  return new Promise((resolve) => {
+    let cleanPath = pathname || '/';
+    try {
+      cleanPath = decodeURIComponent(cleanPath);
+    } catch {
+      res.statusCode = 400;
+      res.end('Bad request');
+      return resolve();
     }
-    const ext = path.extname(resolved).toLowerCase();
-    res.statusCode = 200;
-    res.setHeader('Content-Type', MIME_TYPES[ext] || 'application/octet-stream');
-    res.end(content);
+
+    const mappedAsset = STATIC_ASSETS[cleanPath];
+    const isPublicPath = Boolean(mappedAsset) || cleanPath.startsWith('/css/') || cleanPath.startsWith('/js/');
+    if (!isPublicPath) {
+      res.statusCode = 404;
+      res.end('Not found');
+      return resolve();
+    }
+
+    const safePath = cleanPath === '/' ? '/index.html' : cleanPath;
+    const resolved = mappedAsset || path.resolve(ROOT_DIR, `.${safePath}`);
+    if (!mappedAsset && !resolved.startsWith(ROOT_DIR + path.sep)) {
+      res.statusCode = 403;
+      res.end('Forbidden');
+      return resolve();
+    }
+
+    fs.readFile(resolved, (err, content) => {
+      if (err) {
+        res.statusCode = err.code === 'ENOENT' ? 404 : 500;
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        res.end(err.code === 'ENOENT' ? 'Not found' : 'Internal server error');
+        return resolve();
+      }
+      const ext = path.extname(resolved).toLowerCase();
+      res.statusCode = 200;
+      res.setHeader('Content-Type', MIME_TYPES[ext] || 'application/octet-stream');
+      res.end(req.method === 'HEAD' ? undefined : content);
+      resolve();
+    });
   });
 }
 
-function createAppServer() {
-  return http.createServer(async (req, res) => {
-    if (applyCors(req, res)) return;
-    const reqUrl = new URL(req.url, 'http://localhost');
-    const pathname = reqUrl.pathname;
+async function handleRequest(req, res) {
+  if (applyCors(req, res)) return;
+  let pathname = '/';
+  try {
+    const reqUrl = new URL(req.url || '/', 'http://localhost');
+    pathname = reqUrl.pathname;
+  } catch {
+    pathname = '/';
+  }
 
-    const apiHandler = API_ROUTES[pathname];
-    if (apiHandler) {
-      try {
-        await apiHandler(req, res);
-      } catch (err) {
-        if (!res.headersSent) {
-          res.statusCode = 500;
-          res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.end(JSON.stringify({ ok: false, error: err.message || 'Server error' }));
-        }
+  const apiHandler = API_ROUTES[pathname];
+  if (apiHandler) {
+    try {
+      await apiHandler(req, res);
+    } catch (err) {
+      if (!res.headersSent) {
+        res.statusCode = 500;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({ ok: false, error: err.message || 'Server error' }));
       }
-      return;
     }
+    return;
+  }
 
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.statusCode = 405;
-      res.end('Method not allowed');
-      return;
-    }
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.statusCode = 405;
+    res.end('Method not allowed');
+    return;
+  }
 
-    serveStatic(req, res, pathname);
-  });
+  await serveStatic(req, res, pathname);
+}
+
+function createAppServer() {
+  return http.createServer(handleRequest);
 }
 
 if (require.main === module) {
@@ -114,4 +151,5 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createAppServer };
+module.exports = handleRequest;
+module.exports.createAppServer = createAppServer;
