@@ -17,6 +17,10 @@ const slotsHandler = require('./api/appointment/slots');
 const submitHandler = require('./api/submit');
 const dbRecordsHandler = require('./api/db/records');
 const dbPrefsHandler = require('./api/db/prefs');
+const adminAuthHandler = require('./api/admin/auth');
+const adminDevicesHandler = require('./api/admin/devices');
+const authHandler = require('./api/auth');
+const devicesHandler = require('./api/devices');
 
 const ROOT_DIR = __dirname;
 
@@ -43,6 +47,10 @@ const API_ROUTES = {
   '/api/submit': submitHandler,
   '/api/db/records': dbRecordsHandler,
   '/api/db/prefs': dbPrefsHandler,
+  '/api/admin/auth': adminAuthHandler,
+  '/api/admin/devices': adminDevicesHandler,
+  '/api/auth': authHandler,
+  '/api/devices': devicesHandler,
 };
 
 function serveStatic(req, res, pathname) {

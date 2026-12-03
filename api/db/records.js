@@ -6,16 +6,19 @@ const {
   upsertRecordToDb,
   deleteRecordFromDb,
 } = require('../../lib/mongo');
+const { requireAppLogin } = require('../../lib/admin-auth');
 
 module.exports = async function handler(req, res) {
   if (applyCors(req, res)) return;
+  if (await requireAppLogin(req, res)) return;
 
   if (req.method === 'GET') {
-    const records = await listRecordsFromDb();
-    if (records === null) {
-      return sendJson(res, 200, { ok: true, dbConnected: false, records: [] });
+    try {
+      const records = await listRecordsFromDb();
+      return sendJson(res, 200, { ok: true, dbConnected: true, records });
+    } catch (err) {
+      return sendJson(res, 503, { ok: false, dbConnected: false, error: err.message });
     }
-    return sendJson(res, 200, { ok: true, dbConnected: true, records });
   }
 
   if (req.method === 'POST') {
@@ -31,8 +34,12 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 400, { ok: false, error: 'Invalid record payload (missing id).' });
     }
 
-    const saved = await upsertRecordToDb(record);
-    return sendJson(res, 200, { ok: true, dbSaved: saved, id: record.id });
+    try {
+      const saved = await upsertRecordToDb(record);
+      return sendJson(res, 200, { ok: true, dbSaved: saved, id: record.id });
+    } catch (err) {
+      return sendJson(res, 503, { ok: false, dbSaved: false, error: err.message });
+    }
   }
 
   if (req.method === 'DELETE') {
@@ -49,10 +56,13 @@ module.exports = async function handler(req, res) {
     if (!id) {
       return sendJson(res, 400, { ok: false, error: 'Record id is required.' });
     }
-    const deleted = await deleteRecordFromDb(id);
-    return sendJson(res, 200, { ok: true, dbDeleted: deleted, id });
+    try {
+      const deleted = await deleteRecordFromDb(id);
+      return sendJson(res, 200, { ok: true, dbDeleted: deleted, id });
+    } catch (err) {
+      return sendJson(res, 503, { ok: false, dbDeleted: false, error: err.message });
+    }
   }
 
   return sendJson(res, 405, { ok: false, error: 'Method not allowed' });
 };
-

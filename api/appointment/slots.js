@@ -9,6 +9,7 @@ const {
   sendJson,
   toAsciiDigits,
 } = require('../../lib/donidcr-client');
+const { requireAppLogin } = require('../../lib/admin-auth');
 
 function isValidTimeSlotKey(key) {
   return /\d{1,2}:\d{2}/.test(String(key || ''));
@@ -16,17 +17,20 @@ function isValidTimeSlotKey(key) {
 
 module.exports = async function handler(req, res) {
   if (applyCors(req, res)) return;
+  if (await requireAppLogin(req, res)) return;
   if (req.method !== 'GET' && req.method !== 'POST') {
     return sendJson(res, 405, { ok: false, error: 'Method not allowed' });
   }
 
   let locationCode = '';
   let appointmentDate = '';
+  let skipEarliestLookup = false;
 
   if (req.method === 'GET') {
     const reqUrl = new URL(req.url, 'http://localhost');
     locationCode = (reqUrl.searchParams.get('locationCode') || '').trim();
     appointmentDate = (reqUrl.searchParams.get('appointmentDate') || '').trim();
+    skipEarliestLookup = reqUrl.searchParams.get('skipEarliest') === 'true';
   } else {
     try {
       const body = await readJsonBody(req);
@@ -50,39 +54,42 @@ module.exports = async function handler(req, res) {
   }
 
   try {
-    // 1. Check earliestAvailableDate
-    const earliestRes = await upstreamFetch(
-      `/earliestAvailableDate?locationCode=${encodeURIComponent(locationCode)}`,
-      {
-        method: 'GET',
-        refererPath: '/form',
-        headers: {
-          Accept: '*/*',
-          'Content-Type': 'application/x-www-form-urlencoded',
-          'Sec-Fetch-Site': 'same-origin',
-          'Sec-Fetch-Mode': 'cors',
-          'Sec-Fetch-Dest': 'empty',
+    let earliestDate = '';
+    let isErrFlag = false;
+    if (!skipEarliestLookup) {
+      const earliestRes = await upstreamFetch(
+        `/earliestAvailableDate?locationCode=${encodeURIComponent(locationCode)}`,
+        {
+          method: 'GET',
+          refererPath: '/form',
+          headers: {
+            Accept: '*/*',
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'Sec-Fetch-Site': 'same-origin',
+            'Sec-Fetch-Mode': 'cors',
+            'Sec-Fetch-Dest': 'empty',
+          },
         },
-      },
-      jar
-    );
-    jar = earliestRes.jar;
+        jar
+      );
+      jar = earliestRes.jar;
 
-    if (
-      earliestRes.status >= 300 &&
-      earliestRes.status < 400 &&
-      /enterMobileNumber|login|^\/?PreEnrollment\/?$/i.test(earliestRes.location || '')
-    ) {
-      attachSessionCookie(res, jar, req);
-      return sendJson(res, 401, {
-        ok: false,
-        error: 'Portal session expired. Please verify OTP again.',
-      });
+      if (
+        earliestRes.status >= 300 &&
+        earliestRes.status < 400 &&
+        /enterMobileNumber|login|^\/?PreEnrollment\/?$/i.test(earliestRes.location || '')
+      ) {
+        attachSessionCookie(res, jar, req);
+        return sendJson(res, 401, {
+          ok: false,
+          error: 'Portal session expired. Please verify OTP again.',
+        });
+      }
+
+      const earliestDateRaw = (earliestRes.text || '').trim();
+      isErrFlag = earliestDateRaw === 'NID-AVL-ERR';
+      earliestDate = isErrFlag || earliestDateRaw.startsWith('<') ? '' : earliestDateRaw;
     }
-
-    const earliestDateRaw = (earliestRes.text || '').trim();
-    const isErrFlag = earliestDateRaw === 'NID-AVL-ERR';
-    const earliestDate = isErrFlag || earliestDateRaw.startsWith('<') ? '' : earliestDateRaw;
 
     // If portal specifies a concrete earliestDate and requested appointmentDate is strictly before it,
     // no real slots exist prior to earliestDate.

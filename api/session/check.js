@@ -3,34 +3,64 @@
 const {
   applyCors,
   resolveSessionJar,
+  parseSessionInput,
   attachSessionCookie,
   clearSessionCookie,
   verifySessionAlive,
   formatCookieHeader,
   sendJson,
 } = require('../../lib/donidcr-client');
-const { savePortalSessionToDb } = require('../../lib/mongo');
+const { getPortalSessionFromDbStatus, savePortalSessionToDb } = require('../../lib/mongo');
+const { requireAppLogin } = require('../../lib/admin-auth');
 
 module.exports = async function handler(req, res) {
   if (applyCors(req, res)) return;
+  if (await requireAppLogin(req, res)) return;
   if (req.method !== 'GET' && req.method !== 'POST') {
     return sendJson(res, 405, { ok: false, error: 'Method not allowed' });
   }
 
-  const { jar, dbSession } = await resolveSessionJar(req);
-  if (!Object.keys(jar).length) {
-    return sendJson(res, 200, {
-      ok: true,
-      alive: false,
-      reason: 'No stored session found.',
-    });
-  }
-
   try {
+    const searchParams = new URL(req.url || '/', 'http://localhost').searchParams;
+    const preferDatabase = searchParams.get('source') === 'database';
+    let jar;
+    let dbSession;
+    if (preferDatabase) {
+      const database = await getPortalSessionFromDbStatus();
+      if (!database.connected) {
+        return sendJson(res, 503, {
+          ok: false,
+          alive: false,
+          databaseConnected: false,
+          error: database.error || 'Could not synchronize the shared portal session.'
+        });
+      }
+      dbSession = database.session;
+      jar = dbSession
+        ? (dbSession.cookies && Object.keys(dbSession.cookies).length
+          ? dbSession.cookies
+          : parseSessionInput(dbSession.sessionToken || dbSession.cookieString || ''))
+        : {};
+    } else {
+      ({ jar, dbSession } = await resolveSessionJar(req));
+    }
+    const sessionSyncAt = new Date().toISOString();
+    if (!Object.keys(jar).length) {
+      return sendJson(res, 200, {
+        ok: true,
+        alive: false,
+        databaseConnected: preferDatabase,
+        databaseHasSession: Boolean(dbSession && dbSession.verified),
+        holidays: (dbSession && dbSession.holidays) || [],
+        sessionSyncAt,
+        reason: 'No stored session found.',
+      });
+    }
+
     const result = await verifySessionAlive(jar);
     if (!result.alive) {
       clearSessionCookie(res, req);
-      await savePortalSessionToDb({
+      const sessionSaved = await savePortalSessionToDb({
         verified: false,
         mobileNumber: '',
         sessionToken: '',
@@ -38,9 +68,21 @@ module.exports = async function handler(req, res) {
         cookies: {},
         holidays: (dbSession && dbSession.holidays) || [],
       });
+      if (!sessionSaved && preferDatabase) {
+        return sendJson(res, 503, {
+          ok: false,
+          alive: false,
+          databaseConnected: false,
+          error: 'The expired portal session could not be synchronized to MongoDB.'
+        });
+      }
       return sendJson(res, 200, {
         ok: true,
         alive: false,
+        databaseConnected: Boolean(sessionSaved),
+        databaseHasSession: false,
+        holidays: (dbSession && dbSession.holidays) || [],
+        sessionSyncAt,
         upstreamStatus: result.status,
         reason: 'Stored session expired on NID portal.',
       });
@@ -51,7 +93,7 @@ module.exports = async function handler(req, res) {
     const mobileNumber = (dbSession && dbSession.mobileNumber) || '';
     const holidays = (dbSession && dbSession.holidays) || [];
 
-    await savePortalSessionToDb({
+    const sessionSaved = await savePortalSessionToDb({
       verified: true,
       mobileNumber,
       sessionToken: token,
@@ -59,10 +101,21 @@ module.exports = async function handler(req, res) {
       cookies: result.jar,
       holidays,
     });
+    if (!sessionSaved && preferDatabase) {
+      return sendJson(res, 503, {
+        ok: false,
+        alive: false,
+        databaseConnected: false,
+        error: 'The live portal session could not be synchronized to MongoDB.'
+      });
+    }
 
     return sendJson(res, 200, {
       ok: true,
       alive: true,
+      databaseConnected: Boolean(sessionSaved),
+      databaseHasSession: Boolean(sessionSaved),
+      sessionSyncAt,
       mobileNumber,
       holidays,
       sessionToken: token,

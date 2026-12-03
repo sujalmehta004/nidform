@@ -11,9 +11,11 @@ const {
   formatCookieHeader,
 } = require('../../lib/donidcr-client');
 const { savePortalSessionToDb } = require('../../lib/mongo');
+const { requireAppLogin } = require('../../lib/admin-auth');
 
 module.exports = async function handler(req, res) {
   if (applyCors(req, res)) return;
+  if (await requireAppLogin(req, res)) return;
   if (req.method !== 'POST') {
     return sendJson(res, 405, { ok: false, error: 'Method not allowed' });
   }
@@ -172,4 +174,3 @@ module.exports = async function handler(req, res) {
     });
   }
 };
-
