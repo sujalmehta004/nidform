@@ -8,12 +8,19 @@
 </head>
 <body>
   <header class="subbar workspace-topbar">
-    <div class="nav-brand"><span class="nav-brand-mark" aria-hidden="true">N</span><span>ID Form</span></div>
+    <button type="button" class="nav-brand" id="homeNavBtn" aria-label="Go to enrollment home">
+      <span class="nav-brand-mark" aria-hidden="true">N</span><span>ID Form</span>
+    </button>
     <div class="meta-strip">
       <div class="request-pill nav-reference-pill hidden" id="navReferenceWrap">
         <span class="request-label">Reference</span>
         <input type="text" id="requestNumber" name="requestNumber" class="request-input" value=""
           readonly aria-label="Reference Number" />
+        <button type="button" class="icon-btn" id="refreshRequestBtn" title="Get a new reference number" aria-label="Get a new reference number">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M20 7v5h-5"/><path d="M4.93 9A8 8 0 0 1 19 7l1 5M4 17v-5h5"/><path d="M19.07 15A8 8 0 0 1 5 17l-1-5"/>
+          </svg>
+        </button>
         <button type="button" class="icon-btn" id="copyRequestBtn" title="Copy Reference Number" aria-label="Copy reference number">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <rect x="9" y="9" width="13" height="13" rx="2" />
@@ -56,7 +63,7 @@
       </button>
       <div class="step-connector" aria-hidden="true"></div>
       <button type="button" class="step-item" data-step="3" id="stepNav3">
-        <span class="step-badge">4</span><span class="step-text"><span class="step-title">Appointment</span><span class="step-sub">बायोमेट्रिक मिति</span></span>
+        <span class="step-badge">4</span><span class="step-text"><span class="step-title">Review</span><span class="step-sub">विवरण जाँच</span></span>
       </button>
     </nav>
     <section id="formStartChooser" class="form-start-chooser hidden" aria-label="Choose enrollment type">
@@ -639,6 +646,7 @@
           <p>Add the required information for each family member.</p>
           <span class="form-visual-caption">Father, mother, spouse and guardian details.</span>
         </aside>
+        <div class="family-card-grid">
         <div class="step-two-col equal-two-col">
         <!-- Father's Details -->
         <div class="form-card father-control theme-blue" id="fatherCard">
@@ -1276,6 +1284,7 @@
               </div>
             </div>
           </div>
+        </div>
         </div>
       </section>
 

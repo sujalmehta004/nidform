@@ -3530,10 +3530,31 @@ body.is-records-view {
 }
 
 /* Records, continuous enrollment sections, and appointment controls */
-#stepNav3,
 .step-item[data-step="2"] + .step-connector,
 .step-item[data-step="3"] + .step-connector {
   display: none;
+}
+
+#regForm.is-preview-mode > .tab:not(#preview) {
+  display: none !important;
+}
+
+.nav-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.nav-brand:focus-visible {
+  outline: 2px solid #61aaa0;
+  outline-offset: 4px;
+  border-radius: 6px;
 }
 
 #regForm.is-scroll-form > .tab[data-step-index="0"],
@@ -3633,6 +3654,45 @@ body.is-records-view {
 #regForm.is-scroll-form .step-two-col.equal-two-col {
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
+}
+
+#regForm.is-scroll-form .family-card-grid {
+  display: grid;
+  grid-column: 2;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 14px;
+}
+
+#regForm.is-scroll-form .family-card-grid > .step-two-col.equal-two-col {
+  display: contents;
+}
+
+#regForm.is-scroll-form .family-card-grid .father-control,
+#regForm.is-scroll-form .family-card-grid .grandFather-control,
+#regForm.is-scroll-form .family-card-grid #spouseCard {
+  grid-column: 1;
+}
+
+#regForm.is-scroll-form .family-card-grid .mother-control,
+#regForm.is-scroll-form .family-card-grid .grandMother-control,
+#regForm.is-scroll-form .family-card-grid #guardianCard {
+  grid-column: 2;
+}
+
+#regForm.is-scroll-form .family-card-grid .father-control,
+#regForm.is-scroll-form .family-card-grid .mother-control {
+  grid-row: 1;
+}
+
+#regForm.is-scroll-form .family-card-grid .grandFather-control,
+#regForm.is-scroll-form .family-card-grid .grandMother-control {
+  grid-row: 2;
+}
+
+#regForm.is-scroll-form .family-card-grid #spouseCard,
+#regForm.is-scroll-form .family-card-grid #guardianCard {
+  grid-row: 3;
 }
 
 #regForm.is-scroll-form > .tab[data-step-index="1"] > :not(.form-step-visual) {
@@ -4050,6 +4110,15 @@ body.is-records-view {
 .nav-reference-pill .icon-btn {
   width: 24px;
   height: 24px;
+}
+
+.nav-reference-pill .icon-btn:disabled {
+  cursor: wait;
+  opacity: .6;
+}
+
+.nav-reference-pill #refreshRequestBtn.is-refreshing svg {
+  animation: workspaceSyncSpin .8s linear infinite;
 }
 
 .workspace-tabs {
@@ -5213,6 +5282,16 @@ body {
   #regForm.is-scroll-form .form-step-visual {
     grid-column: 1;
   }
+
+  #regForm.is-scroll-form .family-card-grid {
+    grid-column: 1;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #regForm.is-scroll-form .family-card-grid .form-card {
+    grid-column: 1;
+    grid-row: auto;
+  }
 }
 
 /* Compact workspace navigation expands only when the reference control is active. */
@@ -5477,4 +5556,16 @@ html.disable-smooth-scroll {
   .dash-table-top {
     padding-inline: 16px;
   }
+}
+
+body:not(.is-records-view) {
+  padding-bottom: calc(var(--app-sticky-footer-height, 84px) + 22px);
+}
+
+body:not(.is-records-view) .main-content {
+  padding-bottom: 18px;
+}
+
+#regForm :is(input, select, textarea, button) {
+  scroll-margin-block: 100px;
 }

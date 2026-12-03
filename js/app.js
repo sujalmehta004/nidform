@@ -27,6 +27,7 @@
 
   let currentStep = 0;
   let maxVisitedStep = 0;
+  let previewMode = false;
   let programmaticStepTarget = null;
   let stepScrollTimer = null;
   let stepScrollEndHandler = null;
@@ -1642,6 +1643,7 @@
     const slotsPanel = $('dashboard_show_hide');
     const tbody = $('dynamicTable');
     let activeSlotSearchId = 0;
+    let activeSlotSearchPromise = null;
 
     function getTodayWorkingYmd() {
       const dt = new Date();
@@ -1745,24 +1747,24 @@
 
       $('appointmentTimeSlot').value = '';
       $('selectedSlotSummary').classList.add('hidden');
-      searchSlots({ startDate: getTodayWorkingYmd(), autoAdvance: true });
+      startSlotSearch({ startDate: getTodayWorkingYmd(), autoAdvance: true });
     });
 
     searchBtn.addEventListener('click', () => {
-      searchSlots({ startDate: $('appointmentDate').value || getTodayWorkingYmd(), autoAdvance: false });
+      startSlotSearch({ startDate: $('appointmentDate').value || getTodayWorkingYmd(), autoAdvance: false });
     });
 
     triggerAppointmentAutoSearch = () => {
       const startDate = $('appointmentDate').value || getTodayWorkingYmd();
       const key = `${locSelect.value}:${startDate}`;
-      if (key === lastAutoSlotSearchKey) return;
+      if (key === lastAutoSlotSearchKey && activeSlotSearchPromise) return activeSlotSearchPromise;
       lastAutoSlotSearchKey = key;
-      searchSlots({ startDate, autoAdvance: true });
+      return startSlotSearch({ startDate, autoAdvance: true });
     };
     triggerAppointmentDateSearch = () => {
       const startDate = $('appointmentDate').value || getTodayWorkingYmd();
       lastAutoSlotSearchKey = `${locSelect.value}:${startDate}`;
-      searchSlots({ startDate, autoAdvance: false });
+      return startSlotSearch({ startDate, autoAdvance: false });
     };
 
     $('clearSlotBtn').addEventListener('click', () => {
@@ -1770,6 +1772,16 @@
       $('selectedSlotSummary').classList.add('hidden');
       slotsPanel.classList.remove('hidden');
     });
+
+    function startSlotSearch(options) {
+      const promise = searchSlots(options);
+      activeSlotSearchPromise = promise;
+      const clearActiveSearch = () => {
+        if (activeSlotSearchPromise === promise) activeSlotSearchPromise = null;
+      };
+      promise.then(clearActiveSearch, clearActiveSearch);
+      return promise;
+    }
 
     async function searchSlots({ startDate = '', autoAdvance = false } = {}) {
       const loc = locSelect.value;
@@ -2245,6 +2257,14 @@
   // ==================== STEPPER & NAVIGATION ====================
   function goToStep(targetIdx) {
     if (targetIdx < 0 || targetIdx >= tabs.length) return;
+    if (targetIdx === 3) {
+      void openPreviewAfterFamily();
+      return;
+    }
+    previewMode = false;
+    $('regForm').classList.remove('is-preview-mode');
+    $('preview').classList.remove('active');
+    $('preview').hidden = true;
     currentStep = targetIdx;
     if (targetIdx > maxVisitedStep) maxVisitedStep = targetIdx;
     tabs.forEach((t, idx) => t.classList.toggle('active', idx === currentStep));
@@ -2263,6 +2283,7 @@
     $('prevBtn').style.visibility = currentStep === 0 ? 'hidden' : 'visible';
     $('nextBtn').classList.toggle('hidden', currentStep === tabs.length - 1);
     $('submitBtn').classList.toggle('hidden', currentStep !== tabs.length - 1);
+    $('nextBtn').querySelector('span').textContent = currentStep === 2 ? 'Review & Submit' : 'Continue';
     $('validationBanner').classList.add('hidden');
 
     const destination = tabs[currentStep];
@@ -2291,33 +2312,8 @@
       }
     }
 
-    // Auto-focus & auto-trigger per step
+    // Keep focus within the visible form section.
     setTimeout(() => {
-      if (currentStep === 3) {
-        if (!$('appointmentLocation').value) {
-          $('appointmentLocation').value = normalizeAppointmentLocation(uiPrefs.defaultAppointmentLocation);
-          syncSearchSelect($('appointmentLocation'));
-        }
-        if (
-          !$('appointmentTimeSlot').value &&
-          $('appointmentLocation').value &&
-          $('appointmentLocation').value !== '335000D' &&
-          typeof triggerAppointmentAutoSearch === 'function'
-        ) {
-          triggerAppointmentAutoSearch();
-          return;
-        }
-        if ($('appointmentTimeSlot').value && $('submitBtn')) {
-          $('submitBtn').focus({ preventScroll: true });
-          return;
-        }
-      }
-
-      if (currentStep === tabs.length - 1 && $('submitBtn')) {
-        $('submitBtn').focus({ preventScroll: true });
-        return;
-      }
-
       const activeTab = tabs[currentStep];
       if (!activeTab) return;
       const firstField = Array.from(
@@ -2329,14 +2325,77 @@
     }, 40);
   }
 
+  async function openPreviewAfterFamily() {
+    if (!validateStep(2)) return false;
+
+    const location = $('appointmentLocation');
+    if (!location.value) {
+      location.value = normalizeAppointmentLocation(uiPrefs.defaultAppointmentLocation);
+      syncSearchSelect(location);
+    }
+    if (!$('appointmentDate').value) {
+      const defaultDate = new Date();
+      defaultDate.setDate(defaultDate.getDate() + 1);
+      if (defaultDate.getDay() === 6) defaultDate.setDate(defaultDate.getDate() + 1);
+      syncAppointmentDateFromAd(formatDateAscii(defaultDate));
+    }
+
+    const isOtherLocation = location.value === '335000D';
+    if (!isOtherLocation && !hasAppointmentSelection()) {
+      $('validationBanner').classList.add('hidden');
+      if (typeof triggerAppointmentAutoSearch === 'function') {
+        await triggerAppointmentAutoSearch();
+      }
+    } else if (isOtherLocation && !hasAppointmentSelection()) {
+      $('appointmentTimeSlot').value = 'Contact Nearest DAO/AAO';
+    }
+
+    if (!hasAppointmentSelection()) {
+      $('validationBannerText').textContent =
+        'An appointment slot could not be selected automatically. Choose another date or location from the appointment control in the footer, then review again.';
+      $('validationBanner').classList.remove('hidden');
+      showToast('No available appointment slot was selected. Choose another date or location in the footer.');
+      return false;
+    }
+
+    buildPreview();
+    previewMode = true;
+    maxVisitedStep = Math.max(maxVisitedStep, 3);
+    $('regForm').classList.add('is-preview-mode');
+    $('preview').hidden = false;
+    $('preview').classList.add('active');
+    $('prevBtn').style.visibility = 'visible';
+    $('nextBtn').classList.add('hidden');
+    $('submitBtn').classList.remove('hidden');
+    $('stepNav3').classList.add('active');
+    $('stepNav3').classList.remove('done');
+    $('stepNav3').querySelector('.step-badge').textContent = '4';
+    stepNavs.slice(0, 3).forEach((nav) => {
+      nav.classList.remove('active');
+      nav.classList.add('done');
+      nav.querySelector('.step-badge').textContent = '✓';
+    });
+    document.querySelectorAll('.step-connector').forEach((connector) => connector.classList.add('done'));
+    $('preview').scrollIntoView({
+      behavior: uiPrefs.smoothStepScroll ? 'smooth' : 'auto',
+      block: 'start'
+    });
+    setTimeout(() => $('submitBtn').focus({ preventScroll: true }), 40);
+    return true;
+  }
+
   function setupNavigation() {
     $('nextBtn').addEventListener('click', () => {
       if (!validateStep(currentStep)) return;
-      goToStep(currentStep + 1);
+      if (currentStep === 2) {
+        void openPreviewAfterFamily();
+      } else {
+        goToStep(currentStep + 1);
+      }
     });
 
     $('prevBtn').addEventListener('click', () => {
-      goToStep(currentStep - 1);
+      goToStep(previewMode ? 2 : currentStep - 1);
     });
 
     stepNavs.forEach((nav) => {
@@ -2404,7 +2463,7 @@
     $('submitBtn').addEventListener('click', handleSubmit);
     $('printSlipBtn').addEventListener('click', () => window.print());
 
-    // Pressing Enter advances through the first three sections, then submits from Appointment.
+    // Pressing Enter advances through the form, then submits from the review.
     $('regForm').addEventListener('keydown', (e) => {
       if (e.key !== 'Enter') return;
       if (e.isComposing || e.keyCode === 229 || e._handledByCombobox) return;
@@ -2413,7 +2472,9 @@
       if (document.querySelector('.search-select-menu:not(.hidden)')) return;
 
       e.preventDefault();
-      if (currentStep < tabs.length - 1) {
+      if (previewMode) {
+        $('submitBtn').click();
+      } else if (currentStep < tabs.length - 1) {
         $('nextBtn').click();
       } else {
         $('submitBtn').click();
@@ -2483,10 +2544,32 @@
     return payload;
   }
 
+  function requiresFreshReference(error) {
+    const normalized = String(error || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    return (
+      normalized.includes('portal did not redirect to receipt generation') ||
+      /reference (number )?(already used|already exists)/.test(normalized)
+    );
+  }
+
+  function hasAppointmentSelection() {
+    const location = $('appointmentLocation').value;
+    const slot = $('appointmentTimeSlot').value;
+    if (location === '335000D') return slot === 'Contact Nearest DAO/AAO';
+    return Boolean(location && $('appointmentDate').value && slot);
+  }
+
   async function handleSubmit(referenceRetryUsed = false) {
     if ($('declarationCheck')) $('declarationCheck').checked = true;
 
     if (!validateStep(currentStep)) return;
+    if (!hasAppointmentSelection()) {
+      $('validationBannerText').textContent =
+        'Select an appointment slot from the footer appointment control before submitting.';
+      $('validationBanner').classList.remove('hidden');
+      showToast('Choose an appointment slot before submitting.');
+      return;
+    }
 
     const submitBtn = $('submitBtn');
     const prevText = submitBtn.textContent;
@@ -2516,10 +2599,7 @@
 
         if (resp.ok && data.ok) break;
 
-        if (
-          !retriedWithNewReference &&
-          data.error === 'Portal did not redirect to receipt generation. Check required fields or slot availability and try again.'
-        ) {
+        if (!retriedWithNewReference && requiresFreshReference(data.error)) {
           showToast('Requesting a fresh reference number; keeping your form details unchanged...');
           const referenceResult = await requestNewEnrollmentReference();
 
@@ -2533,24 +2613,13 @@
 
           if (!referenceResult.ok || !referenceResult.data.ok || !referenceResult.data.requestNumber) {
             data = {
-              error: referenceResult.data.error || 'Could not obtain a new reference number. Your draft is saved.'
+              error: referenceResult.data.error || 'Could not obtain a new reference number. Your form details are still available.'
             };
             break;
           }
 
-          if (Array.isArray(referenceResult.data.holidays)) {
-            addPortalHolidays(referenceResult.data.holidays);
-          }
-          if (referenceResult.data.sessionToken || referenceResult.data.cookieString) {
-            setPortalVerified(true, {
-              sessionToken: referenceResult.data.sessionToken || portalSession.sessionToken,
-              cookieString: referenceResult.data.cookieString || portalSession.cookieString
-            });
-          }
-
           payload.requestNumber = referenceResult.data.requestNumber;
-          $('requestNumber').value = referenceResult.data.requestNumber;
-          updateWorkspaceTopbarSize();
+          applyFreshReferenceResponse(referenceResult.data);
           retriedWithNewReference = true;
           submitBtn.textContent = 'Retrying with New Reference...';
           showToast(`Retrying submission with new reference ${referenceResult.data.requestNumber}...`);
@@ -3802,8 +3871,17 @@
       updateFooterAppointmentSummary();
       close();
       if (formStarted) {
-        goToStep(3);
-        if (typeof triggerAppointmentDateSearch === 'function') triggerAppointmentDateSearch();
+        if (location === '335000D') {
+          $('appointmentTimeSlot').value = 'Contact Nearest DAO/AAO';
+          if (previewMode) buildPreview();
+        } else if (typeof triggerAppointmentDateSearch === 'function') {
+          const search = triggerAppointmentDateSearch();
+          if (previewMode && search) {
+            void search.then(() => {
+              if (previewMode) buildPreview();
+            });
+          }
+        }
       }
     });
     document.addEventListener('keydown', (event) => {
@@ -4506,6 +4584,47 @@
     return { status: resp.status, ok: resp.ok, data };
   }
 
+  function applyFreshReferenceResponse(data) {
+    if (Array.isArray(data.holidays)) addPortalHolidays(data.holidays);
+    if (data.sessionToken || data.cookieString) {
+      setPortalVerified(true, {
+        sessionToken: data.sessionToken || portalSession.sessionToken,
+        cookieString: data.cookieString || portalSession.cookieString
+      });
+    }
+    $('requestNumber').value = data.requestNumber;
+    updateWorkspaceTopbarSize();
+    if (previewMode) buildPreview();
+  }
+
+  async function refreshCurrentReference() {
+    const button = $('refreshRequestBtn');
+    if (!formStarted || !button || button.disabled) return;
+    button.disabled = true;
+    button.classList.add('is-refreshing');
+    try {
+      const { status, ok, data } = await requestNewEnrollmentReference();
+      if (status === 401) {
+        triggerAutoOtpOnExpiry(
+          data.error || 'Portal session expired. Verify OTP to request a new reference.',
+          () => refreshCurrentReference()
+        );
+        return;
+      }
+      if (!ok || !data.ok || !data.requestNumber) {
+        showToast(data.error || 'Could not get a new reference number. Your form details are unchanged.');
+        return;
+      }
+      applyFreshReferenceResponse(data);
+      showToast(`New reference number: ${data.requestNumber}. Form details are unchanged.`);
+    } catch (error) {
+      showToast(`Could not get a new reference number: ${error.message}. Your form details are unchanged.`);
+    } finally {
+      button.disabled = false;
+      button.classList.remove('is-refreshing');
+    }
+  }
+
   async function editRecordWithNewReference(record) {
     if (!record) return;
     try {
@@ -4989,6 +5108,29 @@
   function setupDraftAndModals() {
     setupOtpModal();
     setupDashboard();
+    $('homeNavBtn').addEventListener('click', () => {
+      previewMode = false;
+      formStarted = false;
+      $('regForm').classList.remove('is-preview-mode');
+      $('preview').classList.remove('active');
+      $('preview').hidden = true;
+      setWorkspaceTab('form');
+      goToStep(0);
+    });
+    const stickyFooter = $('appStickyFooter');
+    const updateStickyFooterSpace = () => {
+      if (stickyFooter) {
+        document.documentElement.style.setProperty(
+          '--app-sticky-footer-height',
+          `${Math.ceil(stickyFooter.getBoundingClientRect().height)}px`
+        );
+      }
+    };
+    if (stickyFooter && typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(updateStickyFooterSpace).observe(stickyFooter);
+    }
+    window.addEventListener('resize', updateStickyFooterSpace);
+    updateStickyFooterSpace();
     $('saveDraftBtn').addEventListener('click', async () => {
       const saved = await saveDraft();
       if (!saved) return;
@@ -5008,6 +5150,33 @@
       if (e.target.classList.contains('is-invalid')) {
         clearFieldError(e.target);
       }
+    });
+    $('regForm').addEventListener('focusin', (event) => {
+      const field = event.target;
+      if (!(field instanceof HTMLElement) || field.closest('.hidden')) return;
+      requestAnimationFrame(() => {
+        const footer = $('appStickyFooter');
+        const header = document.querySelector('.workspace-topbar');
+        const fieldRect = field.getBoundingClientRect();
+        const footerTop = footer ? footer.getBoundingClientRect().top : window.innerHeight;
+        const headerBottom = header ? header.getBoundingClientRect().bottom : 0;
+        const bottomGap = 18;
+        const topGap = 14;
+        let scrollDelta = 0;
+
+        if (fieldRect.bottom > footerTop - bottomGap) {
+          scrollDelta = fieldRect.bottom - footerTop + bottomGap;
+        } else if (fieldRect.top < headerBottom + topGap) {
+          scrollDelta = fieldRect.top - headerBottom - topGap;
+        }
+
+        if (scrollDelta) {
+          window.scrollBy({
+            top: scrollDelta,
+            behavior: uiPrefs.smoothStepScroll ? 'smooth' : 'auto'
+          });
+        }
+      });
     });
     document.addEventListener('keydown', (e) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
@@ -5037,6 +5206,7 @@
         showToast(`Reference No. ${val}`);
       }
     });
+    $('refreshRequestBtn').addEventListener('click', refreshCurrentReference);
 
     document.querySelectorAll('[data-close-modal]').forEach((btn) => {
       btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
