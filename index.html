@@ -4,14 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NID Form — Enrollment Workspace</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%230d9488'/%3E%3Cstop offset='100%25' stop-color='%230f766e'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Crect x='12' y='16' width='40' height='32' rx='6' fill='none' stroke='%23ffffff' stroke-width='3.5'/%3E%3Ccircle cx='24' cy='30' r='5' fill='%23ccfbf1'/%3E%3Cpath d='M18 41c1.5-4 4-6 6-6s4.5 2 6 6' fill='none' stroke='%23ccfbf1' stroke-width='2.6' stroke-linecap='round'/%3E%3Cpath d='M35 27h11M35 34h11M35 40h7' stroke='%23ffffff' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
   <header class="subbar workspace-topbar">
-    <button type="button" class="nav-brand" id="homeNavBtn" aria-label="Go to enrollment home">
-      <span class="nav-brand-mark" aria-hidden="true">N</span><span>ID Form</span>
-    </button>
-    <div class="meta-strip">
+    <div class="nav-left-group">
       <div class="request-pill nav-reference-pill hidden" id="navReferenceWrap">
         <span class="request-label">Reference</span>
         <input type="text" id="requestNumber" name="requestNumber" class="request-input" value=""
@@ -28,13 +26,25 @@
           </svg>
         </button>
       </div>
+      <button type="button" class="nav-location-pill hidden" id="footerAppointmentBtn"
+        aria-label="Choose appointment location, date and time slot">
+        <span class="nav-location-icon" aria-hidden="true">📍</span>
+        <span id="footerAppointmentSummary" class="nav-location-summary">Choose location &amp; date</span>
+        <span class="nav-location-caret" aria-hidden="true">▾</span>
+      </button>
+    </div>
+    <div class="meta-strip">
       <nav class="workspace-tabs" id="workspaceTabs" aria-label="Workspace sections">
         <button type="button" class="workspace-tab active" data-workspace-tab="form" aria-current="page">Form</button>
         <button type="button" class="workspace-tab" data-workspace-tab="records">
           Records &amp; Status <span class="workspace-tab-count" id="dashboardBadge">0</span>
         </button>
+        <button type="button" class="workspace-tab" data-workspace-tab="prevoterlist">
+          Pre Voterlist <span class="workspace-tab-count" id="preVoterlistBadge">0</span>
+        </button>
         <button type="button" class="workspace-tab" data-workspace-tab="settings">Settings</button>
       </nav>
+      <button type="button" class="btn-chip btn-chip-info" id="shortcutsInfoBtn" title="Keyboard Shortcuts &amp; Tips" aria-label="Keyboard Shortcuts and Hints">i</button>
       <button type="button" class="btn-chip btn-chip-portal" id="portalAuthBtn" title="Portal OTP Session" aria-label="Portal OTP Session">
         <span class="portal-dot" id="portalDot"></span>
         <span id="portalAuthLabel">Checking...</span>
@@ -78,8 +88,8 @@
       </div>
     </section>
     <!-- ==================== STUDIO DASHBOARD ==================== -->
-    <section id="dashboardView" class="dashboard-view hidden" aria-label="Studio Dashboard">
-      <div class="dash-stats-grid dash-stats-3" id="dashStatsGrid">
+    <section id="dashboardView" class="dashboard-view records-theme hidden" aria-label="Studio Dashboard">
+      <div class="dash-stats-grid dash-stats-4" id="dashStatsGrid">
         <div class="dash-stat-card stat-office">
           <span class="stat-label">Total Applications</span>
           <strong class="stat-value" id="dashTotalCount">0</strong>
@@ -95,6 +105,11 @@
           <strong class="stat-value" id="dashSubmittedCount">0</strong>
           <span class="stat-meta">Ready for receipt print &amp; re-edit</span>
         </div>
+        <button type="button" class="dash-stat-card stat-analysis" id="dashAnalysisCard" title="Open Fullscreen Records Analysis">
+          <span class="stat-label">Analysis</span>
+          <strong class="stat-value" id="dashAnalysisCount">0</strong>
+          <span class="stat-meta">Today · 12 Days / Months / Years ↗</span>
+        </button>
       </div>
 
       <!-- Hidden Multi-PC Sync UI (kept hidden while token/cookies persist silently for future DB integration) -->
@@ -120,7 +135,7 @@
         <div class="dash-filter-date bs-calendar-field">
           <label for="dashDateFilterBs"><span>Nepali Date (BS)</span></label>
           <div class="dash-date-input-box">
-            <input type="text" id="dashDateFilterBs" class="form-control" maxlength="10" placeholder="२०८३-०८-१७" autocomplete="off" />
+            <input type="text" id="dashDateFilterBs" class="form-control" maxlength="20" placeholder="सबै / Today / २०८३-०८-१७" autocomplete="off" />
             <button type="button" id="dashDateFilterClearBtn" class="dash-date-inner-btn hidden" title="Clear date filter">✕</button>
             <button type="button" id="dashDateFilterCalBtn" class="dash-date-inner-btn" title="Pick BS Date">📅</button>
           </div>
@@ -129,7 +144,7 @@
         <div class="dash-filter-sort">
           <label for="dashSortSelect"><span>Sort</span></label>
           <select id="dashSortSelect" class="form-control">
-            <option value="recent">In Progress First · Recent</option>
+            <option value="newest">In Progress First · Newest</option>
             <option value="dateDesc">BS Date: New → Old</option>
             <option value="dateAsc">BS Date: Old → New</option>
           </select>
@@ -158,6 +173,93 @@
           <table class="dash-table dash-table-modern">
             <thead id="unifiedRecordsHead"></thead>
             <tbody id="unifiedRecordsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PRE-VOTERLIST REGISTRY ==================== -->
+    <section id="preVoterlistView" class="dashboard-view prevoterlist-theme hidden" aria-label="Pre Voterlist Registry">
+      <div class="dash-stats-grid dash-stats-4" id="pvStatsGrid">
+        <div class="dash-stat-card stat-office">
+          <span class="stat-label">Total Pre-Voterlist</span>
+          <strong class="stat-value" id="pvTotalCount">0</strong>
+          <span class="stat-meta">Saved in prevoterlist collection</span>
+        </div>
+        <div class="dash-stat-card stat-draft">
+          <span class="stat-label">Pending NID / NIN</span>
+          <strong class="stat-value" id="pvPendingCount">0</strong>
+          <span class="stat-meta">Waiting for NIN assignment</span>
+        </div>
+        <div class="dash-stat-card stat-submitted">
+          <span class="stat-label">NIN Updated</span>
+          <strong class="stat-value" id="pvUpdatedCount">0</strong>
+          <span class="stat-meta">Verified &amp; dynamic QR active</span>
+        </div>
+        <button type="button" class="dash-stat-card stat-analysis" id="pvAnalysisCard" title="Open Fullscreen Pre Voterlist Analysis">
+          <span class="stat-label">Analysis</span>
+          <strong class="stat-value" id="pvAnalysisCount">0</strong>
+          <span class="stat-meta">Today · 12 Days / Months / Years ↗</span>
+        </button>
+      </div>
+
+      <div class="dash-filter-bar pv-filter-bar">
+        <div class="dash-status-tabs" id="pvStatusTabs" role="tablist" aria-label="Filter Pre Voterlist by NIN status">
+          <button type="button" class="dash-tab active" data-pv-filter="all">All <span id="pvTabAllCount">0</span></button>
+          <button type="button" class="dash-tab" data-pv-filter="pending_nin">Pending NIN <span id="pvTabPendingCount">0</span></button>
+          <button type="button" class="dash-tab" data-pv-filter="nin_updated">NIN Updated <span id="pvTabUpdatedCount">0</span></button>
+        </div>
+        <div class="dash-filter-search">
+          <label for="pvSearchInput"><span>Search Pre Voterlist</span></label>
+          <input type="search" id="pvSearchInput" class="form-control" placeholder="Name, NID / NIN, Reference No., Mobile, DOB (BS/AD), Citizenship..." />
+        </div>
+        <div class="dash-filter-date bs-calendar-field">
+          <label for="pvDateFilterBs"><span>Nepali Date (BS)</span></label>
+          <div class="dash-date-input-box">
+            <input type="text" id="pvDateFilterBs" class="form-control" maxlength="20" placeholder="सबै / Today / २०८३-०८-१७" autocomplete="off" />
+            <button type="button" id="pvDateFilterClearBtn" class="dash-date-inner-btn hidden" title="Clear date filter">✕</button>
+            <button type="button" id="pvDateFilterCalBtn" class="dash-date-inner-btn" title="Pick BS Date">📅</button>
+          </div>
+          <div id="pvBsCalendarPopup" class="bs-calendar-popup hidden" role="dialog" aria-label="Pre Voterlist Nepali BS Calendar Filter"></div>
+        </div>
+        <div class="dash-filter-sort">
+          <label for="pvSortSelect"><span>Sort</span></label>
+          <select id="pvSortSelect" class="form-control">
+            <option value="recent">Pending First · Newest</option>
+            <option value="nameAsc">Applicant Name A → Z</option>
+            <option value="oldest">Oldest Created First</option>
+          </select>
+        </div>
+        <div class="pv-filter-actions">
+          <button type="button" class="btn-secondary" id="pvRefreshBtn" title="Refresh records from database">↻ Sync</button>
+        </div>
+      </div>
+
+      <div class="dash-table-shell">
+        <div class="dash-table-top">
+          <div>
+            <h3>Pre Voterlist Records <span class="badge-count" id="pvVisibleCount">0</span></h3>
+          </div>
+          <span class="pv-table-hint">Click Edit on any row to update details or assign NIN</span>
+        </div>
+        <div class="table-responsive">
+          <table class="dash-table dash-table-modern pv-table">
+            <thead>
+              <tr>
+                <th scope="col">Reference No.</th>
+                <th scope="col">Applicant</th>
+                <th scope="col">NID / NIN</th>
+                <th scope="col">DOB &amp; Mobile</th>
+                <th scope="col">Registered Date</th>
+                <th scope="col">Updated Date</th>
+                <th scope="col" data-column="actions" id="pvActionsColHead">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="preVoterlistTableBody">
+              <tr>
+                <td colspan="7" class="dash-empty-row">Loading Pre Voterlist records...</td>
+              </tr>
+            </tbody>
           </table>
         </div>
       </div>
@@ -220,6 +322,37 @@
             </div>
             <button type="button" class="btn-primary" id="changeSettingsPasswordBtn">Change administrator password</button>
           </section>
+          <section class="admin-control-section admin-action-buttons-section">
+            <div class="admin-devices-heading">
+              <div>
+                <h3>Workspace button settings</h3>
+                <p>Show or hide action buttons across Records &amp; Status and Pre Voterlist tables.</p>
+              </div>
+              <button type="button" class="btn-secondary btn-sm" id="resetAdminActionButtonsBtn">Show all buttons</button>
+            </div>
+            <div class="admin-action-groups">
+              <div class="admin-action-group">
+                <div class="admin-action-group-head">
+                  <strong>Records &amp; Status Actions</strong>
+                  <div class="admin-action-bulk">
+                    <button type="button" class="btn-chip btn-sm" data-admin-btn-group="records" data-admin-btn-all="1">Show all</button>
+                    <button type="button" class="btn-chip btn-sm" data-admin-btn-group="records" data-admin-btn-all="0">Hide all</button>
+                  </div>
+                </div>
+                <div id="adminRecordsButtonSettings" class="settings-columns-grid admin-btn-grid"></div>
+              </div>
+              <div class="admin-action-group">
+                <div class="admin-action-group-head">
+                  <strong>Pre Voterlist Actions</strong>
+                  <div class="admin-action-bulk">
+                    <button type="button" class="btn-chip btn-sm" data-admin-btn-group="prevoterlist" data-admin-btn-all="1">Show all</button>
+                    <button type="button" class="btn-chip btn-sm" data-admin-btn-group="prevoterlist" data-admin-btn-all="0">Hide all</button>
+                  </div>
+                </div>
+                <div id="adminPreVoterButtonSettings" class="settings-columns-grid admin-btn-grid"></div>
+              </div>
+            </div>
+          </section>
           <section class="admin-control-section">
             <div class="admin-devices-heading"><div><h3>Signed-in devices</h3><p>Revoke access for any device. Password changes end every session.</p></div><button type="button" class="btn-secondary btn-sm" id="refreshAdminDevicesBtn">Refresh devices</button></div>
             <div id="adminDevicesList" class="admin-devices-list"></div>
@@ -250,23 +383,14 @@
 
       <!-- ==================== STEP 1: APPLICANT DATA ==================== -->
       <section class="tab active" id="step1" data-step-index="0">
-        <aside class="form-step-visual applicant-visual">
-          <span class="form-visual-number">01 / 03</span>
-          <span class="form-visual-icon" aria-hidden="true">◎</span>
-          <h2>Applicant data</h2>
-          <p>Personal identity and citizenship details for the enrollment.</p>
-          <span class="form-visual-caption">Enter names as shown on the citizenship certificate.</span>
-        </aside>
         <div class="step-two-col step1-grid">
           <!-- Main Applicant Data -->
           <div class="form-card theme-blue">
           <div class="card-header">
             <div>
               <h3>Main Applicant Data</h3>
-              <p class="card-desc">Enter the full name in one field; with two words, the second is the surname. With three or more, the second is the middle name and remaining words are the surname. Match the Citizenship Certificate (नागरिकता प्रमाणपत्र).</p>
             </div>
             <div class="card-head-actions">
-              <span class="lang-hint">Bilingual Entry</span>
               <button type="button" class="btn-minimize" data-minimize-target="mainApplicantBody" title="Minimize / Expand" tabindex="-1">−</button>
             </div>
           </div>
@@ -276,13 +400,11 @@
               <div class="field-group">
                 <label for="applicantFullName"><span>Full Name (English) <span class="req">*</span></span></label>
                 <input type="text" id="applicantFullName" name="applicantFullName" class="form-control full-name-input english-caps english-name-only validation" data-name-prefix="" data-name-lang="en" maxlength="60" placeholder="e.g. RAM BAHADUR THAPA" required />
-                <span class="name-split-hint" id="applicantNameSplitHint"></span>
                 <span class="field-error"></span>
               </div>
               <div class="field-group">
                 <label for="applicantFullNameLoc"><span>पूरा नाम (नेपाली) <span class="req">*</span></span></label>
                 <input type="text" id="applicantFullNameLoc" name="applicantFullNameLoc" class="form-control full-name-input nepalify validation" data-name-prefix="" data-name-lang="np" maxlength="60" placeholder="उदा. राम बहादुर थापा" required />
-                <span class="name-split-hint" id="applicantNameLocSplitHint"></span>
                 <span class="field-error"></span>
               </div>
             </div>
@@ -416,7 +538,6 @@
           <div class="card-header">
             <div>
               <h3>Additional Information</h3>
-              <p class="card-desc">Demographic &amp; personal status.</p>
             </div>
             <button type="button" class="btn-minimize" data-minimize-target="additionalInfoBody" title="Minimize / Expand" tabindex="-1">−</button>
           </div>
@@ -492,7 +613,6 @@
                   <select id="ccPrevNatCountry" name="ccPrevNatCountry" class="form-control searchable-select">
                     <option value="">SELECT COUNTRY (If applicable)</option>
                   </select>
-                  <span class="field-hint">Only if you previously held another citizenship.</span>
                 </div>
                 <div class="field-group">
                   <label for="ccPrevNatRevocationDate"><span>त्याग मिति (ई.स) / Revocation Date (AD)</span></label>
@@ -507,19 +627,11 @@
 
       <!-- ==================== STEP 2: CONTACT DETAILS ==================== -->
       <section class="tab" id="step2" data-step-index="1">
-        <aside class="form-step-visual contact-visual">
-          <span class="form-visual-number">02 / 03</span>
-          <span class="form-visual-icon" aria-hidden="true">⌖</span>
-          <h2>Contact details</h2>
-          <p>Record the applicant's reachable phone and permanent address.</p>
-          <span class="form-visual-caption">Check province, district and local level before saving.</span>
-        </aside>
         <!-- Permanent Address -->
         <div class="form-card theme-teal">
           <div class="card-header">
             <div>
               <h3>Applicant's Permanent Address</h3>
-              <p class="card-desc">Selecting a Province filters Districts and Local Levels automatically.</p>
             </div>
             <button type="button" class="btn-minimize" data-minimize-target="permAddressBody" title="Minimize / Expand" tabindex="-1">−</button>
           </div>
@@ -529,7 +641,6 @@
               <div class="field-group">
                 <label for="mobilePhone"><span>मोबाईल नं. / Mobile No.</span></label>
                 <input type="tel" id="mobilePhone" name="mobilePhone" class="form-control" maxlength="10" placeholder="e.g. 98XXXXXXXX" />
-                <span class="field-hint">Own number (recommended for SMS appointment alerts).</span>
                 <span class="field-error"></span>
               </div>
             </div>
@@ -586,7 +697,6 @@
           <div class="card-header hover-expand" data-address-toggle="tempAddressFields">
             <div>
               <h3>Applicant's Temporary Address</h3>
-              <p class="card-desc">Where you currently reside (optional — click here to expand).</p>
             </div>
             <div class="subcard-actions">
               <label class="copy-pill">
@@ -639,22 +749,13 @@
 
       <!-- ==================== STEP 3: FAMILY DETAILS ==================== -->
       <section class="tab" id="step3" data-step-index="2">
-        <aside class="form-step-visual family-visual">
-          <span class="form-visual-number">03 / 03</span>
-          <span class="form-visual-icon" aria-hidden="true">♧</span>
-          <h2>Family details</h2>
-          <p>Add the required information for each family member.</p>
-          <span class="form-visual-caption">Father, mother, spouse and guardian details.</span>
-        </aside>
         <div class="family-card-grid">
         <div class="step-two-col equal-two-col">
         <!-- Father's Details -->
         <div class="form-card father-control theme-blue" id="fatherCard">
           <div class="card-header">
-            <span class="family-member-thumb father-thumb" aria-hidden="true">F</span>
             <div>
-              <h3>Father's Details <span class="badge-required" id="fatherReqBadge">Required</span></h3>
-              <p class="card-desc">बुवाको विवरण (Skipped automatically if Father Status is UNKNOWN).</p>
+              <h3>Father's Details</h3>
             </div>
             <button type="button" class="btn-minimize" data-minimize-target="fatherBody" title="Minimize / Expand" tabindex="-1">−</button>
           </div>
@@ -663,12 +764,12 @@
               <div class="field-group">
                 <label for="fatherFullName"><span>Full Name (English) <span class="req father-req">*</span></span></label>
                 <input type="text" id="fatherFullName" name="fatherFullName" class="form-control full-name-input english-caps english-name-only" data-name-prefix="father" data-name-lang="en" maxlength="60" placeholder="FIRST MIDDLE LAST" />
-                <span class="name-split-hint" id="fatherNameSplitHint"></span><span class="field-error"></span>
+                <span class="field-error"></span>
               </div>
               <div class="field-group">
                 <label for="fatherFullNameLoc"><span>पूरा नाम (नेपाली) <span class="req father-req">*</span></span></label>
                 <input type="text" id="fatherFullNameLoc" name="fatherFullNameLoc" class="form-control full-name-input nepalify" data-name-prefix="father" data-name-lang="np" maxlength="60" placeholder="पहिलो नाम बीचको नाम थर" />
-                <span class="name-split-hint" id="fatherNameLocSplitHint"></span><span class="field-error"></span>
+                <span class="field-error"></span>
               </div>
             </div>
             <div class="hidden name-parts-storage">
@@ -732,7 +833,7 @@
 
             <div class="subcard hidden" id="fatherAddressSubcard">
               <div class="subcard-head hover-expand" data-address-toggle="fatherAddressBody">
-                <h4>Father's Permanent Address <span class="hover-hint-pill">Click to open</span></h4>
+                <h4>Father's Permanent Address</h4>
                 <div class="subcard-actions">
                   <label class="copy-pill">
                     <input id="fatherAddressCopy" type="checkbox" class="copycheck" data-target="father" tabindex="-1" />
@@ -779,10 +880,8 @@
         <!-- Mother's Details -->
         <div class="form-card mother-control theme-rose" id="motherCard">
           <div class="card-header">
-            <span class="family-member-thumb mother-thumb" aria-hidden="true">M</span>
             <div>
-              <h3>Mother's Details <span class="badge-required">Required</span></h3>
-              <p class="card-desc">आमाको विवरण</p>
+              <h3>Mother's Details</h3>
             </div>
             <button type="button" class="btn-minimize" data-minimize-target="motherBody" title="Minimize / Expand" tabindex="-1">−</button>
           </div>
@@ -791,12 +890,12 @@
               <div class="field-group">
                 <label for="motherFullName"><span>Full Name (English) <span class="req">*</span></span></label>
                 <input type="text" id="motherFullName" name="motherFullName" class="form-control full-name-input english-caps english-name-only validation" data-name-prefix="mother" data-name-lang="en" maxlength="60" placeholder="FIRST MIDDLE LAST" required />
-                <span class="name-split-hint" id="motherNameSplitHint"></span><span class="field-error"></span>
+                <span class="field-error"></span>
               </div>
               <div class="field-group">
                 <label for="motherFullNameLoc"><span>पूरा नाम (नेपाली) <span class="req">*</span></span></label>
                 <input type="text" id="motherFullNameLoc" name="motherFullNameLoc" class="form-control full-name-input nepalify validation" data-name-prefix="mother" data-name-lang="np" maxlength="60" placeholder="पहिलो नाम बीचको नाम थर" required />
-                <span class="name-split-hint" id="motherNameLocSplitHint"></span><span class="field-error"></span>
+                <span class="field-error"></span>
               </div>
             </div>
             <div class="hidden name-parts-storage">
@@ -860,7 +959,7 @@
 
             <div class="subcard hidden" id="motherAddressSubcard">
               <div class="subcard-head hover-expand" data-address-toggle="motherAddressBody">
-                <h4>Mother's Permanent Address <span class="hover-hint-pill">Click to open</span></h4>
+                <h4>Mother's Permanent Address</h4>
                 <div class="subcard-actions">
                   <label class="copy-pill">
                     <input id="motherAddressCopy" type="checkbox" class="copycheck" data-target="mother" tabindex="-1" />
@@ -910,8 +1009,7 @@
         <div class="form-card grandFather-control theme-emerald">
           <div class="card-header">
             <div>
-              <h3>GrandFather's Details <span class="badge-required">Required</span></h3>
-              <p class="card-desc">हजुरबुवाको विवरण</p>
+              <h3>GrandFather's Details</h3>
             </div>
             <button type="button" class="btn-minimize" data-minimize-target="grandFatherBody" title="Minimize / Expand" tabindex="-1">−</button>
           </div>
@@ -920,12 +1018,12 @@
               <div class="field-group">
                 <label for="grandFatherFullName"><span>Full Name (English) <span class="req">*</span></span></label>
                 <input type="text" id="grandFatherFullName" name="grandFatherFullName" class="form-control full-name-input english-caps english-name-only validation" data-name-prefix="grandFather" data-name-lang="en" maxlength="60" placeholder="FIRST MIDDLE LAST" required />
-                <span class="name-split-hint" id="grandFatherNameSplitHint"></span><span class="field-error"></span>
+                <span class="field-error"></span>
               </div>
               <div class="field-group">
                 <label for="grandFatherFullNameLoc"><span>पूरा नाम (नेपाली) <span class="req">*</span></span></label>
                 <input type="text" id="grandFatherFullNameLoc" name="grandFatherFullNameLoc" class="form-control full-name-input nepalify validation" data-name-prefix="grandFather" data-name-lang="np" maxlength="60" placeholder="पहिलो नाम बीचको नाम थर" required />
-                <span class="name-split-hint" id="grandFatherNameLocSplitHint"></span><span class="field-error"></span>
+                <span class="field-error"></span>
               </div>
             </div>
             <div class="hidden name-parts-storage">
@@ -977,8 +1075,7 @@
         <div class="form-card grandMother-control theme-purple">
           <div class="card-header">
             <div>
-              <h3>GrandMother's Details <span class="badge-required">Required</span></h3>
-              <p class="card-desc">हजुरआमाको विवरण</p>
+              <h3>GrandMother's Details</h3>
             </div>
             <button type="button" class="btn-minimize" data-minimize-target="grandMotherBody" title="Minimize / Expand" tabindex="-1">−</button>
           </div>
@@ -987,12 +1084,12 @@
               <div class="field-group">
                 <label for="grandMotherFullName"><span>Full Name (English) <span class="req">*</span></span></label>
                 <input type="text" id="grandMotherFullName" name="grandMotherFullName" class="form-control full-name-input english-caps english-name-only validation" data-name-prefix="grandMother" data-name-lang="en" maxlength="60" placeholder="FIRST MIDDLE LAST" required />
-                <span class="name-split-hint" id="grandMotherNameSplitHint"></span><span class="field-error"></span>
+                <span class="field-error"></span>
               </div>
               <div class="field-group">
                 <label for="grandMotherFullNameLoc"><span>पूरा नाम (नेपाली) <span class="req">*</span></span></label>
                 <input type="text" id="grandMotherFullNameLoc" name="grandMotherFullNameLoc" class="form-control full-name-input nepalify validation" data-name-prefix="grandMother" data-name-lang="np" maxlength="60" placeholder="पहिलो नाम बीचको नाम थर" required />
-                <span class="name-split-hint" id="grandMotherNameLocSplitHint"></span><span class="field-error"></span>
+                <span class="field-error"></span>
               </div>
             </div>
             <div class="hidden name-parts-storage">
@@ -1044,10 +1141,8 @@
         <!-- Spouse's Details -->
         <div class="form-card spouse-control hidden theme-indigo" id="spouseCard">
           <div class="card-header">
-            <span class="family-member-thumb spouse-thumb" aria-hidden="true">S</span>
             <div>
-              <h3>Spouse's Details <span class="badge-optional" id="spouseBadge">Optional</span></h3>
-              <p class="card-desc" id="spouseDesc">पति/पत्नीको विवरण — Required when Marital Status is Married.</p>
+              <h3>Spouse's Details</h3>
             </div>
             <button type="button" class="btn-minimize" id="toggleSpouseBtn" data-minimize-target="spouseBody" title="Minimize / Expand" tabindex="-1">−</button>
           </div>
@@ -1056,12 +1151,12 @@
               <div class="field-group">
                 <label for="spouseFullName"><span>Full Name (English) <span class="req spouse-req">*</span></span></label>
                 <input type="text" id="spouseFullName" name="spouseFullName" class="form-control full-name-input english-caps english-name-only" data-name-prefix="spouse" data-name-lang="en" maxlength="60" placeholder="FIRST MIDDLE LAST" />
-                <span class="name-split-hint" id="spouseNameSplitHint"></span><span class="field-error"></span>
+                <span class="field-error"></span>
               </div>
               <div class="field-group">
                 <label for="spouseFullNameLoc"><span>पूरा नाम (नेपाली) <span class="req spouse-req">*</span></span></label>
                 <input type="text" id="spouseFullNameLoc" name="spouseFullNameLoc" class="form-control full-name-input nepalify" data-name-prefix="spouse" data-name-lang="np" maxlength="60" placeholder="पहिलो नाम बीचको नाम थर" />
-                <span class="name-split-hint" id="spouseNameLocSplitHint"></span><span class="field-error"></span>
+                <span class="field-error"></span>
               </div>
             </div>
             <div class="hidden name-parts-storage">
@@ -1126,7 +1221,7 @@
 
             <div class="subcard hidden" id="spouseAddressSubcard">
               <div class="subcard-head hover-expand" data-address-toggle="spouseAddressBody">
-                <h4>Spouse's Permanent Address <span class="hover-hint-pill">Click to open</span></h4>
+                <h4>Spouse's Permanent Address</h4>
                 <div class="subcard-actions">
                   <label class="copy-pill">
                     <input id="spouseAddressCopy" type="checkbox" class="copycheck" data-target="spouse" tabindex="-1" />
@@ -1172,10 +1267,8 @@
         <!-- Guardian details are optional and expanded when included. -->
         <div class="form-card guardian-control" id="guardianCard">
           <div class="card-header">
-            <span class="family-member-thumb guardian-thumb" aria-hidden="true">G</span>
             <div>
-              <h3>Guardian's Details <span class="badge-optional" id="guardianBadge">If Applicable</span></h3>
-              <p class="card-desc">संरक्षकको विवरण</p>
+              <h3>Guardian's Details</h3>
             </div>
             <label class="copy-pill">
               <input type="checkbox" id="enableGuardianToggle" tabindex="-1" />
@@ -1187,12 +1280,12 @@
               <div class="field-group">
                 <label for="guardianFullName"><span>Full Name (English) <span class="req guardian-req">*</span></span></label>
                 <input type="text" id="guardianFullName" name="guardianFullName" class="form-control full-name-input english-caps english-name-only" data-name-prefix="guardian" data-name-lang="en" maxlength="60" placeholder="FIRST MIDDLE LAST" />
-                <span class="name-split-hint" id="guardianNameSplitHint"></span><span class="field-error"></span>
+                <span class="field-error"></span>
               </div>
               <div class="field-group">
                 <label for="guardianFullNameLoc"><span>पूरा नाम (नेपाली) <span class="req guardian-req">*</span></span></label>
                 <input type="text" id="guardianFullNameLoc" name="guardianFullNameLoc" class="form-control full-name-input nepalify" data-name-prefix="guardian" data-name-lang="np" maxlength="60" placeholder="पहिलो नाम बीचको नाम थर" />
-                <span class="name-split-hint" id="guardianNameLocSplitHint"></span><span class="field-error"></span>
+                <span class="field-error"></span>
               </div>
             </div>
             <div class="hidden name-parts-storage">
@@ -1294,7 +1387,6 @@
           <div class="card-header">
             <div>
               <h3>Appointment Details</h3>
-              <p class="card-desc">Choose a District Administration Office (DAO) / Area Administration Office (AAO) or "Others/अन्य".</p>
             </div>
             <button type="button" class="btn-minimize" data-minimize-target="appointmentBody" title="Minimize / Expand" tabindex="-1">−</button>
           </div>
@@ -1324,7 +1416,6 @@
                 </div>
                 <input type="hidden" id="appointmentDate" name="appointmentDate" />
                 <div id="bsCalendarPopup" class="bs-calendar-popup hidden" role="dialog" aria-label="Nepali BS Calendar"></div>
-                <span class="field-hint" id="appointmentDateBsHint">Select a working day in BS (Sun–Fri).</span>
               </div>
 
               <div class="field-group search-btn-wrap">
@@ -1378,15 +1469,6 @@
 
       <!-- ==================== STEP 5: PREVIEW ==================== -->
       <section class="tab" id="preview" data-step-index="4" hidden>
-        <div class="preview-toolbar">
-          <button type="button" class="btn-secondary" id="printPreviewBtn">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>
-            </svg>
-            <span>Print Summary</span>
-          </button>
-        </div>
-
         <div id="previewContent" class="preview-stack">
           <!-- Populated dynamically by app.js -->
         </div>
@@ -1395,47 +1477,112 @@
     </form>
   </main>
 
-  <footer class="app-sticky-footer" id="appStickyFooter" aria-label="Workspace status and form actions">
-    <div class="app-footer-left">
-      <span class="footer-session-status">
-        <span id="portalSessionSyncTime" class="portal-session-sync-time">Session not synced</span>
-        <span id="portalOtpVerifiedTime" class="portal-otp-verified-time">OTP not yet entered</span>
-        <strong id="portalSessionPhone" class="portal-session-phone"></strong>
-      </span>
-      <button type="button" class="footer-appointment-chip hidden" id="footerAppointmentBtn"
-        aria-label="Choose appointment location and date">
-        <span class="footer-appointment-icon" aria-hidden="true">◷</span>
-        <span><small>Appointment</small><strong id="footerAppointmentSummary">Choose location &amp; date</strong></span>
-        <span aria-hidden="true">⌄</span>
-      </button>
-    </div>
-    <div class="app-footer-right form-bottom-actions hidden" id="formActionControls" aria-label="Form navigation and save actions">
-      <button type="button" class="btn-secondary action-prev" id="prevBtn"><span aria-hidden="true">←</span><span>Previous</span></button>
-      <button type="button" class="btn-outline action-draft" id="saveDraftBtn"><span>Save as Draft</span></button>
-      <button type="button" class="btn-primary action-next" id="nextBtn"><span>Continue</span><span aria-hidden="true">→</span></button>
-      <button type="button" class="btn-success hidden action-next" id="submitBtn"><span>Submit &amp; Print Receipt</span><span aria-hidden="true">✓</span></button>
-    </div>
+  <footer class="form-bottom-bar hidden" id="formActionControls" aria-label="Form navigation and save actions">
+    <button type="button" class="btn-secondary action-prev hidden" id="prevBtn"><span aria-hidden="true">←</span><span>Previous</span></button>
+    <button type="button" class="btn-secondary action-close" id="closeFormBtn" title="Close form"><span>Close</span></button>
+    <button type="button" class="btn-outline action-draft" id="saveDraftBtn"><span>Save as Draft</span></button>
+    <button type="button" class="btn-primary action-next" id="nextBtn"><span>Continue</span><span aria-hidden="true">→</span></button>
+    <button type="button" class="btn-success hidden action-next" id="submitBtn"><span>Submit &amp; Print Receipt</span><span aria-hidden="true">✓</span></button>
   </footer>
 
-  <div id="appointmentPickerModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="appointmentPickerTitle">
-    <div class="modal-card modal-sm appointment-picker-card">
-      <div class="modal-head"><div><h3 id="appointmentPickerTitle">Appointment details</h3><p class="modal-sub">Choose the enrollment office and preferred date.</p></div>
-        <button type="button" class="icon-btn modal-close" id="closeAppointmentPicker" aria-label="Close">✕</button></div>
-      <div class="modal-body appointment-picker-body">
-        <label class="field-group" for="footerAppointmentLocation"><span>Enrollment location</span><select id="footerAppointmentLocation" class="form-control"></select></label>
-        <div class="field-group bs-calendar-field">
-          <label for="footerAppointmentDateBs"><span>मिति / Appointment Date (BS)</span></label>
-          <div class="bs-date-input-wrap">
-            <input type="text" id="footerAppointmentDateBs" class="form-control nepalify nepali-digits" maxlength="10"
-              placeholder="२०८३-०८-१७" autocomplete="off" readonly aria-label="Appointment date in Nepali Bikram Sambat" />
-            <button type="button" id="footerAppointmentCalToggleBtn" class="bs-cal-btn" title="Choose Nepali BS date">📅 BS</button>
-          </div>
-          <input type="hidden" id="footerAppointmentDate" />
-          <div id="footerAppointmentBsCalendar" class="bs-calendar-popup hidden" role="dialog" aria-label="Nepali BS appointment calendar"></div>
-          <small id="footerAppointmentBsDate" class="appointment-bs-preview"></small>
+  <div id="appointmentPickerModal" class="modal-backdrop appointment-picker-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="appointmentPickerTitle">
+    <div class="modal-card appointment-picker-card">
+      <div class="modal-head appointment-studio-head">
+        <div class="appointment-head-title">
+          <span class="settings-eyebrow">APPOINTMENT &amp; BIOMETRIC SCHEDULING</span>
+          <h3 id="appointmentPickerTitle">Enrollment Location &amp; Available Slots</h3>
+        </div>
+        <div class="appointment-head-actions">
+          <span id="popupCurrentSelectionBadge" class="popup-selection-badge">No slot selected</span>
+          <button type="button" class="icon-btn modal-close" id="closeAppointmentPicker" aria-label="Close">✕</button>
         </div>
       </div>
-      <div class="modal-foot"><button type="button" class="btn-secondary" id="cancelAppointmentPicker">Cancel</button><button type="button" class="btn-primary" id="saveAppointmentPicker">Save appointment</button></div>
+      <div class="modal-body appointment-picker-body">
+        <div class="appointment-studio-grid">
+          <aside class="appointment-studio-controls" aria-label="Enrollment office and date controls">
+            <div class="appointment-controls-head">
+              <h4>Office &amp; Date</h4>
+            </div>
+            <div class="appointment-controls-form">
+              <div class="field-group">
+                <label for="footerAppointmentLocation"><span>बायोमेट्रिक स्थान / Enrollment Location</span></label>
+                <select id="footerAppointmentLocation" class="form-control searchable-select"></select>
+              </div>
+              <div class="field-group bs-calendar-field">
+                <label for="footerAppointmentDateBs"><span>मिति / Appointment Date (BS)</span></label>
+                <div class="bs-date-input-wrap">
+                  <input type="text" id="footerAppointmentDateBs" class="form-control nepalify nepali-digits" maxlength="10"
+                    placeholder="२०८३-०८-१७" autocomplete="off" readonly aria-label="Appointment date in Nepali Bikram Sambat" />
+                  <button type="button" id="footerAppointmentCalToggleBtn" class="bs-cal-btn" title="Choose Nepali BS date">📅 BS</button>
+                </div>
+                <input type="hidden" id="footerAppointmentDate" />
+                <div id="footerAppointmentBsCalendar" class="bs-calendar-popup hidden" role="dialog" aria-label="Nepali BS appointment calendar"></div>
+                <small id="footerAppointmentBsDate" class="appointment-bs-preview"></small>
+              </div>
+              <div class="popup-quick-dates" aria-label="Quick date presets">
+                <button type="button" class="btn-chip popup-quick-date-btn" data-day-offset="0">Today</button>
+                <button type="button" class="btn-chip popup-quick-date-btn" data-day-offset="1">Tomorrow</button>
+                <button type="button" class="btn-chip popup-quick-date-btn" data-day-offset="3">+3 Days</button>
+                <button type="button" class="btn-chip popup-quick-date-btn" data-day-offset="7">+1 Week</button>
+              </div>
+              <div class="popup-action-buttons">
+                <button type="button" id="popupSearchSlotsBtn" class="btn-primary">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+                  </svg>
+                  <span>Search Date</span>
+                </button>
+                <button type="button" id="popupAutoSearchSlotsBtn" class="btn-outline">
+                  <span>Find Earliest Open</span>
+                </button>
+              </div>
+            </div>
+
+            <div id="popupSelectedSlotBox" class="popup-selected-summary hidden">
+              <span class="popup-selected-eyebrow">✓ Selected Appointment</span>
+              <strong id="popupSelectedOfficeLabel">—</strong>
+              <span id="popupSelectedTimeLabel">—</span>
+            </div>
+          </aside>
+
+          <section class="appointment-studio-slots" aria-label="Live available slots">
+            <div id="popupOthersLocationNotice" class="info-banner hidden">
+              <strong>Others / अन्य Selected:</strong> Please visit your local District Administration Office (DAO) or Area Administration Office (AAO) for biometric scheduling.
+            </div>
+
+            <div id="popupSlotsPanel" class="popup-slots-panel">
+              <div class="popup-slots-head">
+                <h4>Available Time Slots</h4>
+                <span id="popupSlotsMeta" class="slots-meta">Select location &amp; date and click Search Date.</span>
+              </div>
+              <div class="popup-slots-table-wrap">
+                <table class="slots-table">
+                  <thead>
+                    <tr>
+                      <th>S.N</th>
+                      <th>Time Slot</th>
+                      <th>Remaining Quota</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="popupSlotsTableBody">
+                    <tr>
+                      <td colspan="4" style="text-align:center; padding:24px; color:#64748b;">
+                        Choose a location and date, then click <strong>Search Date</strong> or <strong>Find Earliest
+                          Open</strong>.
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+      <div class="modal-foot appointment-studio-foot">
+        <button type="button" class="btn-secondary" id="cancelAppointmentPicker">Close</button>
+        <button type="button" class="btn-primary" id="saveAppointmentPicker">Apply &amp; Save</button>
+      </div>
     </div>
   </div>
 
@@ -1558,7 +1705,7 @@
 
   <!-- Same-page Receipt Print Modal -->
   <div id="receiptPrintModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="receiptPrintTitle">
-    <div class="modal-card modal-receipt">
+    <div class="modal-card modal-receipt modal-receipt-advanced">
       <div class="modal-head receipt-modal-head">
         <div class="receipt-head-info">
           <span class="receipt-head-badge">✓ Submitted</span>
@@ -1570,16 +1717,44 @@
         <button type="button" class="icon-btn modal-close receipt-close-x" id="receiptCloseTopBtn" aria-label="Close">✕</button>
       </div>
       <div class="modal-body receipt-modal-body">
-        <div class="receipt-paper-stage">
-          <iframe id="receiptPrintFrame" class="receipt-print-frame" title="NID Pre-Enrollment Receipt Preview"></iframe>
+        <div class="receipt-message-box">
+          <div class="receipt-message-icon" aria-hidden="true">✓</div>
+          <div class="receipt-message-copy">
+            <h4 id="receiptMessageHeading">Application Submitted Successfully</h4>
+            <p id="receiptMessageText">Choose any additional registration below, or press <strong>Enter</strong> / click <strong>Print</strong> to print the NID Pre-Enrollment receipt.</p>
+          </div>
         </div>
+
+        <div class="receipt-options-section" aria-label="Additional registration options">
+          <div class="receipt-options-title">Additional Print &amp; Registration Options</div>
+          <label class="receipt-option-card" for="optRegisterVoterlist">
+            <input type="checkbox" id="optRegisterVoterlist" class="receipt-option-checkbox" />
+            <span class="receipt-option-body">
+              <span class="receipt-option-head">
+                <strong>Register Voterlist</strong>
+                <span class="receipt-option-tag">Dynamic QR + DB</span>
+              </span>
+              <span class="receipt-option-desc">Save record to <code>prevoterlist</code> and print the Voterlist Form Record slip with encrypted dynamic QR code alongside the NID receipt.</span>
+            </span>
+          </label>
+          <label class="receipt-option-card is-disabled" for="optRegisterNidSmartCard" aria-disabled="true">
+            <input type="checkbox" id="optRegisterNidSmartCard" class="receipt-option-checkbox" disabled aria-disabled="true" />
+            <span class="receipt-option-body">
+              <span class="receipt-option-head">
+                <strong>Register NID Smart Card Online</strong>
+                <span class="receipt-option-tag tag-soon">Coming soon</span>
+              </span>
+              <span class="receipt-option-desc">Online smart card application sync is currently disabled.</span>
+            </span>
+          </label>
+        </div>
+        <div id="receiptModalError" class="otp-status-box is-error hidden" role="alert" style="margin-top: 12px;"></div>
       </div>
       <div class="modal-foot receipt-modal-foot">
-        <span class="receipt-foot-hint">Press <strong>Enter</strong> or click Print to open the printer. This window closes after printing.</span>
+        <span class="receipt-foot-hint">Press <strong>Enter</strong> or click Print to open the printer dialog.</span>
         <div class="receipt-foot-actions">
           <button type="button" class="btn-secondary" id="receiptCloseModalBtn">Close</button>
-          <button type="button" class="btn-secondary" id="printWithVoterListBtn" disabled aria-disabled="true" title="Voter list printing is not available yet">Print with voter list</button>
-          <button type="button" class="btn-primary btn-print-cta" id="receiptPrintModalBtn">🖨 Print Receipt</button>
+          <button type="button" class="btn-primary btn-print-cta" id="receiptPrintModalBtn">🖨 Print</button>
         </div>
       </div>
     </div>
@@ -1654,6 +1829,285 @@
         </div>
       </header>
       <div class="record-details-content" id="recordDetailsContent"></div>
+    </section>
+  </div>
+
+  <!-- Universal Pre-Voterlist Record Modal -->
+  <div id="preVoterlistModal" class="modal-backdrop record-details-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pvModalTitle">
+    <section class="record-details-card pv-modal-card">
+      <header class="record-details-heading pv-modal-head">
+        <div>
+          <span class="settings-eyebrow">PRE-VOTERLIST UNIVERSAL RECORD</span>
+          <h2 id="pvModalTitle">Pre-Voterlist Record</h2>
+          <p id="pvModalSubtitle">Reference —</p>
+        </div>
+        <div class="record-details-heading-actions">
+          <button type="button" class="btn-secondary btn-sm" id="pvModalPrintBtn">🖨 Print Slip</button>
+          <a href="#" target="_blank" rel="noopener noreferrer" class="btn-secondary btn-sm pv-modal-visit-link" id="pvModalVisitQrLink">Visit QR Link ↗</a>
+          <button type="button" class="icon-btn" id="pvModalCloseBtn" aria-label="Close Pre-Voterlist modal">✕</button>
+        </div>
+      </header>
+
+      <div class="record-details-content pv-modal-body">
+        <div class="pv-modal-layout">
+          <!-- Edit Applicant Data & NID / NIN -->
+          <div class="pv-modal-main">
+            <form id="pvModalForm" class="pv-modal-form" autocomplete="off">
+              <div class="pv-nin-activation-card">
+                <div class="pv-nin-activation-head">
+                  <div>
+                    <span class="settings-eyebrow">NID / NIN ASSIGNMENT</span>
+                    <h3>Update NID / NIN Number</h3>
+                  </div>
+                  <span id="pvModalNinStatusBadge" class="status-pill nin-pending">NIN Not Entered</span>
+                </div>
+                <div class="field-group">
+                  <label for="pvFieldNinNumber"><span>NID / NIN Number (राष्ट्रिय परिचयपत्र नं.)</span></label>
+                  <input type="text" id="pvFieldNinNumber" class="form-control" inputmode="numeric" maxlength="13" placeholder="e.g. 199-018-866-8 (10 digits)" />
+                </div>
+              </div>
+
+              <div class="record-detail-section pv-edit-section">
+                <h3>Edit Saved Applicant Data</h3>
+                <div class="pv-form-grid">
+                  <div class="field-group">
+                    <label for="pvFieldNameEn"><span>Full Name (English)</span></label>
+                    <input type="text" id="pvFieldNameEn" class="form-control" style="text-transform: uppercase;" required />
+                  </div>
+                  <div class="field-group">
+                    <label for="pvFieldNameNp"><span>पूरा नाम (नेपाली)</span></label>
+                    <input type="text" id="pvFieldNameNp" class="form-control" />
+                  </div>
+                  <div class="field-group">
+                    <label for="pvFieldDobLoc"><span>Date of Birth (BS)</span></label>
+                    <input type="text" id="pvFieldDobLoc" class="form-control" placeholder="2044-10-22" />
+                  </div>
+                  <div class="field-group">
+                    <label for="pvFieldDob"><span>Date of Birth (AD)</span></label>
+                    <input type="text" id="pvFieldDob" class="form-control" placeholder="1988-02-05" />
+                  </div>
+                  <div class="field-group">
+                    <label for="pvFieldMobile"><span>Mobile Number</span></label>
+                    <input type="text" id="pvFieldMobile" class="form-control" maxlength="15" />
+                  </div>
+                  <div class="field-group">
+                    <label for="pvFieldCitizenshipNo"><span>Citizenship No.</span></label>
+                    <input type="text" id="pvFieldCitizenshipNo" class="form-control" />
+                  </div>
+                </div>
+                <div class="field-group" style="margin-top: 10px;">
+                  <label for="pvFieldUpdateNote"><span>Update Note (Optional · saved in history)</span></label>
+                  <input type="text" id="pvFieldUpdateNote" class="form-control" placeholder="Reason or note for this update..." />
+                </div>
+              </div>
+
+              <div id="pvModalStatusBanner" class="otp-status-box hidden" role="status"></div>
+
+              <div class="pv-modal-foot-bar">
+                <button type="button" class="btn-outline pv-delete-danger-btn" id="pvModalDeleteBtn">Delete Record</button>
+                <div class="pv-modal-save-group">
+                  <button type="button" class="btn-secondary" id="pvModalCancelBtn">Close</button>
+                  <button type="submit" class="btn-primary" id="pvModalSaveBtn">Save Changes &amp; Track</button>
+                </div>
+              </div>
+            </form>
+          </div>
+
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Universal Search Spotlight Modal (Ctrl/Cmd + Shift + F) -->
+  <div id="universalSearchModal" class="modal-backdrop universal-search-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="universalSearchTitle">
+    <section class="universal-search-card">
+      <h2 id="universalSearchTitle" class="sr-only">Universal Search across NID Records and Pre Voterlist</h2>
+      <div class="us-input-row">
+        <span class="us-search-icon" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+          </svg>
+        </span>
+        <input type="search" id="universalSearchInput" class="us-search-input" autocomplete="off" spellcheck="false"
+          placeholder="Search name (EN / नेपाली), Ref No., NID / NIN, mobile, citizenship, or DOB..." />
+        <button type="button" id="universalSearchClearBtn" class="us-clear-btn hidden" title="Clear query">Clear</button>
+        <button type="button" id="universalSearchCloseBtn" class="us-esc-btn" title="Close (Esc)">ESC</button>
+      </div>
+
+      <div class="us-toolbar">
+        <div class="us-scope-tabs" id="universalSearchScopeTabs" role="tablist" aria-label="Search scope">
+          <button type="button" class="us-scope-tab active" data-search-scope="all">All <span id="usScopeAllCount">0</span></button>
+          <button type="button" class="us-scope-tab" data-search-scope="records">NID Records <span id="usScopeRecordsCount">0</span></button>
+          <button type="button" class="us-scope-tab" data-search-scope="prevoterlist">Pre Voterlist <span id="usScopePvCount">0</span></button>
+        </div>
+        <span id="universalSearchMatchStatus" class="us-match-status">0 results</span>
+      </div>
+
+      <div id="universalSearchResults" class="us-results-list" role="listbox" aria-label="Matching records"></div>
+
+      <footer class="us-footer">
+        <span class="us-footer-keys"><kbd>↑</kbd><kbd>↓</kbd> Select · <kbd>↵</kbd> Jump &amp; Filter Record · <kbd>Esc</kbd> Close</span>
+        <span>Universal Search · ⌘⇧F / Ctrl+Shift+F</span>
+      </footer>
+    </section>
+  </div>
+
+  <!-- Keyboard Shortcuts & Hints Modal -->
+  <div id="shortcutsInfoModal" class="modal-backdrop shortcuts-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="shortcutsInfoTitle">
+    <section class="shortcuts-modal-card">
+      <header class="shortcuts-modal-head">
+        <div>
+          <span class="settings-eyebrow">WORKSPACE SHORTCUTS</span>
+          <h2 id="shortcutsInfoTitle">Keyboard Shortcuts &amp; Tips</h2>
+        </div>
+        <button type="button" class="icon-btn" id="shortcutsInfoCloseBtn" data-close-modal="shortcutsInfoModal" aria-label="Close shortcuts modal">✕</button>
+      </header>
+      <div class="shortcuts-modal-body">
+        <div class="shortcut-list">
+          <div class="shortcut-item">
+            <div class="shortcut-info">
+              <strong>Universal Search</strong>
+              <p>Open centered search across both NID Records and Pre Voterlist. Use ↑ / ↓ and Enter to jump and filter that record.</p>
+            </div>
+            <div class="shortcut-keys"><kbd>Ctrl / ⌘</kbd><kbd>Shift</kbd><kbd>F</kbd></div>
+          </div>
+          <div class="shortcut-item">
+            <div class="shortcut-info">
+              <strong>Open Form &amp; Fullscreen</strong>
+              <p>Toggle fullscreen workspace mode, switch to the Form tab, and focus the active application field.</p>
+            </div>
+            <div class="shortcut-keys"><kbd>Ctrl / ⌘</kbd><kbd>F</kbd></div>
+          </div>
+          <div class="shortcut-item">
+            <div class="shortcut-info">
+              <strong>Jump to Records &amp; Status</strong>
+              <p>Open Records &amp; Status on the All filter and immediately focus the table search input.</p>
+            </div>
+            <div class="shortcut-keys"><kbd>Ctrl / ⌘</kbd><kbd>G</kbd></div>
+          </div>
+          <div class="shortcut-item">
+            <div class="shortcut-info">
+              <strong>Hide / Show Summary Counts</strong>
+              <p>Toggle top summary stat cards on both Records &amp; Status and Pre Voterlist tabs (saved to your preferences).</p>
+            </div>
+            <div class="shortcut-keys"><kbd>Ctrl / ⌘</kbd><kbd>H</kbd></div>
+          </div>
+          <div class="shortcut-item">
+            <div class="shortcut-info">
+              <strong>Start New Enrollment</strong>
+              <p>Open a fresh NID enrollment form with a new reference number (auto-verifies OTP session if needed).</p>
+            </div>
+            <div class="shortcut-keys"><kbd>Ctrl / ⌘</kbd><kbd>J</kbd></div>
+          </div>
+          <div class="shortcut-item">
+            <div class="shortcut-info">
+              <strong>Reset Filters &amp; Sync Database</strong>
+              <p>Clear active table filters/draft state and re-sync records, portal session, and Pre Voterlist from MongoDB.</p>
+            </div>
+            <div class="shortcut-keys"><kbd>Ctrl / ⌘</kbd><kbd>R</kbd></div>
+          </div>
+          <div class="shortcut-item">
+            <div class="shortcut-info">
+              <strong>Close Modal / Dialog</strong>
+              <p>Close Universal Search, Record Details, Pre Voterlist Editor, or this shortcuts guide.</p>
+            </div>
+            <div class="shortcut-keys"><kbd>Esc</kbd></div>
+          </div>
+        </div>
+        <div class="shortcuts-tip-bar">
+          <strong>Quick Hints:</strong> In Pre Voterlist, click <strong>Edit</strong> to enter a 10-digit NID/NIN (auto-hyphens every 3 digits). Clicking the Nepali Date field opens presets for Today, Yesterday, Week, Month, or any BS date.
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Fullscreen Records & Pre Voterlist Analysis Modal -->
+  <div id="analysisModal" class="modal-backdrop analysis-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="analysisModalTitle">
+    <section class="analysis-modal-card">
+      <header class="analysis-modal-head">
+        <div>
+          <span class="settings-eyebrow">WORKSPACE ANALYTICS · NEPALI BS</span>
+          <h2 id="analysisModalTitle">Records Analysis</h2>
+        </div>
+        <div class="analysis-head-actions">
+          <div class="analysis-source-tabs" id="analysisSourceTabs" role="tablist" aria-label="Analysis data source">
+            <button type="button" class="analysis-source-tab active" data-analysis-source="records">NID Records</button>
+            <button type="button" class="analysis-source-tab" data-analysis-source="prevoterlist">Pre Voterlist</button>
+            <button type="button" class="analysis-source-tab" data-analysis-source="combined">Combined</button>
+          </div>
+          <button type="button" class="btn-secondary btn-sm" id="analysisModalCloseBtn" data-close-modal="analysisModal">✕ Close</button>
+        </div>
+      </header>
+
+      <div class="analysis-modal-body">
+        <div class="analysis-summary-grid" id="analysisSummaryGrid">
+          <div class="analysis-summary-card is-today">
+            <span>Today Forms</span>
+            <strong id="anTodayCount">0</strong>
+            <small id="anTodaySub">—</small>
+          </div>
+          <div class="analysis-summary-card">
+            <span>This Week</span>
+            <strong id="anWeekCount">0</strong>
+            <small id="anWeekSub">Sun – Sat</small>
+          </div>
+          <div class="analysis-summary-card">
+            <span>This Month</span>
+            <strong id="anThisMonthCount">0</strong>
+            <small id="anThisMonthSub">—</small>
+          </div>
+          <div class="analysis-summary-card">
+            <span>Previous Month</span>
+            <strong id="anPrevMonthCount">0</strong>
+            <small id="anPrevMonthSub">—</small>
+          </div>
+          <div class="analysis-summary-card">
+            <span>This Year</span>
+            <strong id="anThisYearCount">0</strong>
+            <small id="anThisYearSub">—</small>
+          </div>
+          <div class="analysis-summary-card">
+            <span>Previous Year</span>
+            <strong id="anPrevYearCount">0</strong>
+            <small id="anPrevYearSub">—</small>
+          </div>
+        </div>
+
+        <div class="analysis-columns-grid">
+          <section class="analysis-col-panel">
+            <header class="analysis-col-head">
+              <div>
+                <h3>Last 12 Days</h3>
+                <span>Previous at top → Today at bottom</span>
+              </div>
+              <strong class="analysis-col-total" id="an12DaysTotal">0</strong>
+            </header>
+            <div id="an12DaysList" class="analysis-rows-list"></div>
+          </section>
+
+          <section class="analysis-col-panel">
+            <header class="analysis-col-head">
+              <div>
+                <h3>Last 12 Months (BS)</h3>
+                <span>Previous at top → Current month at bottom</span>
+              </div>
+              <strong class="analysis-col-total" id="an12MonthsTotal">0</strong>
+            </header>
+            <div id="an12MonthsList" class="analysis-rows-list"></div>
+          </section>
+
+          <section class="analysis-col-panel">
+            <header class="analysis-col-head">
+              <div>
+                <h3>Last 12 Years (BS)</h3>
+                <span>Previous at top → Current year at bottom</span>
+              </div>
+              <strong class="analysis-col-total" id="an12YearsTotal">0</strong>
+            </header>
+            <div id="an12YearsList" class="analysis-rows-list"></div>
+          </section>
+        </div>
+      </div>
     </section>
   </div>
 

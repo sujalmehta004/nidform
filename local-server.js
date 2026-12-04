@@ -32,6 +32,8 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
 };
 
+const STATIC_CACHE = new Map();
+
 function serveStatic(req, res, pathname) {
   return new Promise((resolve) => {
     let cleanPath = pathname || '/';
@@ -59,18 +61,50 @@ function serveStatic(req, res, pathname) {
       return resolve();
     }
 
-    fs.readFile(resolved, (err, content) => {
-      if (err) {
-        res.statusCode = err.code === 'ENOENT' ? 404 : 500;
+    fs.stat(resolved, (statErr, stats) => {
+      if (statErr || !stats.isFile()) {
+        res.statusCode = statErr && statErr.code === 'ENOENT' ? 404 : 500;
         res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-        res.end(err.code === 'ENOENT' ? 'Not found' : 'Internal server error');
+        res.end(statErr && statErr.code === 'ENOENT' ? 'Not found' : 'Internal server error');
         return resolve();
       }
+
       const ext = path.extname(resolved).toLowerCase();
-      res.statusCode = 200;
-      res.setHeader('Content-Type', MIME_TYPES[ext] || 'application/octet-stream');
-      res.end(req.method === 'HEAD' ? undefined : content);
-      resolve();
+      const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+      const cacheControl = ext === '.html'
+        ? 'public, max-age=0, must-revalidate'
+        : 'public, max-age=60, must-revalidate';
+      const etag = `W/"${stats.size}-${Math.trunc(stats.mtimeMs)}"`;
+
+      const sendPayload = (content) => {
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Cache-Control', cacheControl);
+        res.setHeader('ETag', etag);
+        if (req.headers['if-none-match'] === etag) {
+          res.statusCode = 304;
+          res.end();
+          return resolve();
+        }
+        res.statusCode = 200;
+        res.end(req.method === 'HEAD' ? undefined : content);
+        resolve();
+      };
+
+      const cached = STATIC_CACHE.get(resolved);
+      if (cached && cached.mtimeMs === stats.mtimeMs && cached.size === stats.size) {
+        return sendPayload(cached.content);
+      }
+
+      fs.readFile(resolved, (err, content) => {
+        if (err) {
+          res.statusCode = err.code === 'ENOENT' ? 404 : 500;
+          res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+          res.end(err.code === 'ENOENT' ? 'Not found' : 'Internal server error');
+          return resolve();
+        }
+        STATIC_CACHE.set(resolved, { mtimeMs: stats.mtimeMs, size: stats.size, content });
+        sendPayload(content);
+      });
     });
   });
 }
@@ -79,7 +113,7 @@ async function handleRequest(req, res) {
   if (applyCors(req, res)) return;
   const pathname = resolveRequestPathname(req);
 
-  if (pathname.startsWith('/api/') || pathname === '/api') {
+  if (pathname.startsWith('/api/') || pathname === '/api' || pathname.startsWith('/v/')) {
     const handled = await dispatchApiRequest(req, res, pathname);
     if (!handled && !res.headersSent) {
       res.statusCode = 404;

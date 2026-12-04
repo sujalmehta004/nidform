@@ -13,6 +13,10 @@
       "destination": "/api/index.js?__route=/api/$1"
     },
     {
+      "source": "/v/(.*)",
+      "destination": "/api/index.js?__route=/v/$1"
+    },
+    {
       "source": "/",
       "destination": "/index.html"
     }
@@ -22,6 +26,18 @@
       "source": "/api/(.*)",
       "headers": [
         { "key": "Cache-Control", "value": "no-store, no-cache, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/css/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=300, stale-while-revalidate=86400" }
+      ]
+    },
+    {
+      "source": "/js/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=300, stale-while-revalidate=86400" }
       ]
     }
   ]

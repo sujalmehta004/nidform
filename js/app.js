@@ -6,6 +6,7 @@
   const PORTAL_SESSION_KEY = 'nid_portal_session_v1';
   const PORTAL_SESSION_SYNC_KEY = 'nid_portal_session_sync_at_v1';
   const UI_PREFS_KEY = 'nid_studio_ui_prefs_v1';
+  const PREVOTER_CACHE_KEY = 'nid_prevoter_records_v1';
   const EDITING_CONTEXT_KEY = 'nid_studio_edit_context_v1';
   const DEFAULT_APPOINTMENT_LOCATION = '114000A'; // DAO Sunsari
   const DATA = window.NID_DATA;
@@ -24,6 +25,24 @@
     { key: 'activity', label: 'Status', defaultVisible: false }
   ];
   const DEFAULT_TABLE_COLUMNS = TABLE_COLUMNS.filter((column) => column.defaultVisible).map((column) => column.key);
+  const RECORD_ACTION_BUTTONS = [
+    { key: 'view', label: 'View Details' },
+    { key: 'edit', label: 'Edit' },
+    { key: 'updates', label: 'Updates' },
+    { key: 'receipt', label: 'Print (NID Receipt)' },
+    { key: 'prevoter', label: '+ Pre Voterlist' },
+    { key: 'delete', label: 'Delete' }
+  ];
+  const PREVOTER_ACTION_BUTTONS = [
+    { key: 'edit', label: 'Edit' },
+    { key: 'qr', label: 'QR ↗' },
+    { key: 'print', label: 'Print' },
+    { key: 'delete', label: 'Delete' }
+  ];
+  const DEFAULT_ACTION_BUTTONS = {
+    records: { view: true, edit: true, updates: true, receipt: true, prevoter: true, delete: true },
+    prevoterlist: { edit: true, qr: true, print: true, delete: true }
+  };
 
   let currentStep = 0;
   let maxVisitedStep = 0;
@@ -33,20 +52,15 @@
   let stepScrollEndHandler = null;
   let lastReceiptHtml = '';
   let lastReceiptFilename = 'NID-Receipt.html';
+  let lastSubmittedPreVoterPayload = null;
   let pendingAfterOtpCallback = null;
   let autoOtpInFlight = false;
   let requireOtpEntryLock = false;
-  let dashStatusFilter = 'draft';
-  let editingContext = (() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(EDITING_CONTEXT_KEY) || 'null');
-      return saved && saved.sourceId ? saved : null;
-    } catch {
-      return null;
-    }
-  })();
+  let dashStatusFilter = 'all';
+  let editingContext = null;
+  localStorage.removeItem(EDITING_CONTEXT_KEY);
   let currentWorkspaceTab = 'form';
-  let formStarted = Boolean(editingContext);
+  let formStarted = false;
   let appDialogResolve = null;
   let appDialogRequiredText = '';
   let activeRecordDetails = null;
@@ -56,6 +70,34 @@
   const selectedRecordIds = new Set();
   let appAuthenticated = false;
   const pendingRecordWrites = new Map();
+  function loadPreVoterCacheFromStorage() {
+    try {
+      const raw = localStorage.getItem(PREVOTER_CACHE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  function savePreVoterCacheToStorage(list) {
+    try {
+      const trimmed = (Array.isArray(list) ? list : []).slice(0, 200).map((item) => {
+        if (!item || typeof item !== 'object') return item;
+        const { qrSvg, ...rest } = item;
+        return rest;
+      });
+      localStorage.setItem(PREVOTER_CACHE_KEY, JSON.stringify(trimmed));
+    } catch {
+      // Ignore storage quota overflow gracefully
+    }
+  }
+  let analysisSnapshotCache = { signature: '', data: null };
+  function invalidateAnalysisCache() {
+    analysisSnapshotCache = { signature: '', data: null };
+  }
+  let preVoterRecordsCache = loadPreVoterCacheFromStorage();
+  let pvStatusFilter = 'all';
+  let activePreVoterRecord = null;
 
   // Database-ready persistence adapter (backed by localStorage; swap methods to API calls when DB is added)
   const StudioStorageAdapter = {
@@ -114,6 +156,7 @@
       }
     },
     saveRecords(list) {
+      invalidateAnalysisCache();
       try {
         localStorage.setItem(RECORDS_KEY, JSON.stringify(list.slice(0, 100)));
       } catch {
@@ -126,27 +169,33 @@
         const raw = localStorage.getItem(UI_PREFS_KEY);
         const parsed = raw ? JSON.parse(raw) : {};
         return {
+          configVersion: Number.isFinite(Number(parsed.configVersion)) ? Number(parsed.configVersion) : 0,
           showStats: parsed.showStats !== undefined ? Boolean(parsed.showStats) : true,
           tableColumns: normalizeTableColumns(parsed.tableColumns),
           defaultAppointmentLocation: normalizeAppointmentLocation(parsed.defaultAppointmentLocation),
-          smoothStepScroll: parsed.smoothStepScroll !== undefined ? Boolean(parsed.smoothStepScroll) : true
+          smoothStepScroll: parsed.smoothStepScroll !== undefined ? Boolean(parsed.smoothStepScroll) : true,
+          actionButtons: normalizeActionButtons(parsed.actionButtons)
         };
       } catch {
         return {
+          configVersion: 0,
           showStats: true,
           tableColumns: [...DEFAULT_TABLE_COLUMNS],
           defaultAppointmentLocation: DEFAULT_APPOINTMENT_LOCATION,
-          smoothStepScroll: true
+          smoothStepScroll: true,
+          actionButtons: normalizeActionButtons()
         };
       }
     },
     saveUiPrefs(prefs) {
       const next = {
+        configVersion: Number.isFinite(Number(prefs && prefs.configVersion)) ? Number(prefs.configVersion) : 0,
         showStats: Boolean(prefs && prefs.showStats),
         tableColumns: normalizeTableColumns(prefs && prefs.tableColumns),
         defaultAppointmentLocation: normalizeAppointmentLocation(prefs && prefs.defaultAppointmentLocation),
         smoothStepScroll: prefs && prefs.smoothStepScroll !== undefined ? Boolean(prefs.smoothStepScroll) : true,
-        updatedAt: new Date().toISOString()
+        actionButtons: normalizeActionButtons(prefs && prefs.actionButtons),
+        updatedAt: (prefs && prefs.updatedAt) || new Date().toISOString()
       };
       localStorage.setItem(UI_PREFS_KEY, JSON.stringify(next));
     },
@@ -187,28 +236,69 @@
       }
       return true;
     },
-    async syncUiPrefsToDb(prefs) {
+    async syncUiPrefsToDb(prefs, { includeAdminConfig = false } = {}) {
       try {
+        const body = {
+          showStats: Boolean(prefs && prefs.showStats),
+          tableColumns: normalizeTableColumns(prefs && prefs.tableColumns),
+          defaultAppointmentLocation: normalizeAppointmentLocation(prefs && prefs.defaultAppointmentLocation),
+          smoothStepScroll: prefs && prefs.smoothStepScroll !== undefined ? Boolean(prefs.smoothStepScroll) : true
+        };
+        if (includeAdminConfig) {
+          body.actionButtons = normalizeActionButtons(prefs && prefs.actionButtons);
+        }
         const resp = await fetch('/api/db/prefs', {
           method: 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            showStats: Boolean(prefs && prefs.showStats),
-            tableColumns: normalizeTableColumns(prefs && prefs.tableColumns),
-            defaultAppointmentLocation: normalizeAppointmentLocation(prefs && prefs.defaultAppointmentLocation),
-            smoothStepScroll: prefs && prefs.smoothStepScroll !== undefined ? Boolean(prefs.smoothStepScroll) : true
-          })
+          body: JSON.stringify(body)
         });
-        const data = await resp.json();
-        return Boolean(resp.ok && data.ok && data.dbSaved);
+        let data = {};
+        try {
+          data = await resp.json();
+        } catch {
+          data = {};
+        }
+        if (resp.status === 403 && data && data.adminLockRequired) {
+          if ($('adminUnlockStatus')) $('adminUnlockStatus').textContent = 'Locked';
+          if ($('adminControls')) $('adminControls').classList.add('hidden');
+          if ($('adminUnlockForm')) $('adminUnlockForm').classList.remove('hidden');
+          return { ok: false, adminLockRequired: true, error: data.error || 'Administrator controls locked.' };
+        }
+        if (resp.ok && data.ok && data.dbSaved) {
+          if (data.prefs && typeof applyWorkspaceConfig === 'function') {
+            applyWorkspaceConfig(data.prefs, { persistLocal: true });
+          } else if (data.configVersion !== null && data.configVersion !== undefined) {
+            uiPrefs.configVersion = Number(data.configVersion);
+            this.saveUiPrefs(uiPrefs);
+          }
+          return true;
+        }
+        return false;
       } catch {
         return false;
       }
     },
     async syncFromDb() {
       setRecordsSyncStatus('Connecting to database…', 'pending');
+      const prefsPromise = fetch('/api/db/prefs', { credentials: 'same-origin', cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null);
+
       try {
-        const recResp = await fetch('/api/db/records', { cache: 'no-store' });
+        const [recResp, prefsData] = await Promise.all([
+          fetch('/api/db/records', { credentials: 'same-origin', cache: 'no-store' }),
+          prefsPromise
+        ]);
+
+        if (prefsData && prefsData.ok && prefsData.dbConnected && prefsData.prefs) {
+          applyWorkspaceConfig(prefsData.prefs, {
+            persistLocal: true,
+            statusText: 'Preferences synchronized from database'
+          });
+        }
+
         const recData = await recResp.json();
         if (!recResp.ok || !recData.ok || !recData.dbConnected || !Array.isArray(recData.records)) {
           throw new Error(recData.error || 'Could not load records from the database.');
@@ -217,32 +307,15 @@
         this.saveRecords(recData.records);
         renderDashboard();
         setRecordsSyncStatus(`Synced ${recData.records.length} records`, 'success');
-
-        try {
-          const prefsResp = await fetch('/api/db/prefs', { cache: 'no-store' });
-          if (!prefsResp.ok) return true;
-          const prefsData = await prefsResp.json();
-          if (prefsData.ok && prefsData.dbConnected && prefsData.prefs) {
-            uiPrefs.showStats = Boolean(prefsData.prefs.showStats);
-            uiPrefs.tableColumns = normalizeTableColumns(prefsData.prefs.tableColumns);
-            uiPrefs.defaultAppointmentLocation = normalizeAppointmentLocation(
-              prefsData.prefs.defaultAppointmentLocation
-            );
-            uiPrefs.smoothStepScroll = prefsData.prefs.smoothStepScroll !== undefined
-              ? Boolean(prefsData.prefs.smoothStepScroll)
-              : true;
-            this.saveUiPrefs(uiPrefs);
-            applyDashboardStatsVisibility();
-            renderTableColumnSettings();
-            renderDefaultAppointmentLocation();
-            renderDashboard();
-            if ($('settingsSaveStatus')) $('settingsSaveStatus').textContent = 'Preferences synchronized from database';
-          }
-        } catch {
-          // Record loading is authoritative; UI preferences can use their local copy.
-        }
         return true;
       } catch (error) {
+        const prefsData = await prefsPromise;
+        if (prefsData && prefsData.ok && prefsData.dbConnected && prefsData.prefs) {
+          applyWorkspaceConfig(prefsData.prefs, {
+            persistLocal: true,
+            statusText: 'Preferences synchronized from database'
+          });
+        }
         setRecordsSyncStatus('Database unavailable', 'error', error.message);
         renderDashboard();
         return false;
@@ -251,6 +324,114 @@
   };
 
   let uiPrefs = StudioStorageAdapter.loadUiPrefs();
+  let configSyncTimer = null;
+  let configSyncInFlight = false;
+
+  function applyWorkspaceConfig(prefs, { persistLocal = true, statusText = '' } = {}) {
+    if (!prefs || typeof prefs !== 'object') return false;
+    const prevSnapshot = JSON.stringify({
+      configVersion: uiPrefs.configVersion || 0,
+      showStats: uiPrefs.showStats,
+      tableColumns: uiPrefs.tableColumns,
+      defaultAppointmentLocation: uiPrefs.defaultAppointmentLocation,
+      smoothStepScroll: uiPrefs.smoothStepScroll,
+      actionButtons: uiPrefs.actionButtons
+    });
+
+    if (prefs.configVersion !== undefined && Number.isFinite(Number(prefs.configVersion))) {
+      uiPrefs.configVersion = Number(prefs.configVersion);
+    }
+    if (prefs.showStats !== undefined) {
+      uiPrefs.showStats = Boolean(prefs.showStats);
+    }
+    if (Array.isArray(prefs.tableColumns)) {
+      uiPrefs.tableColumns = normalizeTableColumns(prefs.tableColumns);
+    }
+    if (prefs.defaultAppointmentLocation !== undefined && prefs.defaultAppointmentLocation !== null) {
+      uiPrefs.defaultAppointmentLocation = normalizeAppointmentLocation(prefs.defaultAppointmentLocation);
+    }
+    if (prefs.smoothStepScroll !== undefined && prefs.smoothStepScroll !== null) {
+      uiPrefs.smoothStepScroll = Boolean(prefs.smoothStepScroll);
+    }
+    if (prefs.actionButtons && typeof prefs.actionButtons === 'object') {
+      uiPrefs.actionButtons = normalizeActionButtons(prefs.actionButtons);
+    }
+    if (persistLocal) {
+      StudioStorageAdapter.saveUiPrefs(uiPrefs);
+    }
+
+    applyDashboardStatsVisibility();
+    applyFormScrollPreference();
+    renderTableColumnSettings();
+    renderAdminActionButtonSettings();
+    renderDefaultAppointmentLocation();
+    renderDashboard();
+    renderPreVoterlist();
+    if (statusText && $('settingsSaveStatus')) {
+      $('settingsSaveStatus').textContent = statusText;
+    }
+
+    const nextSnapshot = JSON.stringify({
+      configVersion: uiPrefs.configVersion || 0,
+      showStats: uiPrefs.showStats,
+      tableColumns: uiPrefs.tableColumns,
+      defaultAppointmentLocation: uiPrefs.defaultAppointmentLocation,
+      smoothStepScroll: uiPrefs.smoothStepScroll,
+      actionButtons: uiPrefs.actionButtons
+    });
+    return prevSnapshot !== nextSnapshot;
+  }
+
+  async function checkWorkspaceConfigUpdates() {
+    if (!appAuthenticated || configSyncInFlight) return false;
+    configSyncInFlight = true;
+    try {
+      const ver = Number(uiPrefs.configVersion || 0);
+      const resp = await fetch(`/api/db/prefs?version=${encodeURIComponent(ver)}`, {
+        credentials: 'same-origin',
+        cache: 'no-store'
+      });
+      if (!resp.ok) return false;
+      const data = await resp.json();
+      if (!data.ok || data.unchanged || !data.dbConnected || !data.prefs) return false;
+      const changed = applyWorkspaceConfig(data.prefs, {
+        persistLocal: true,
+        statusText: 'Preferences synced across devices'
+      });
+      if (changed) {
+        showToast('Workspace settings updated from another session.');
+      }
+      return changed;
+    } catch {
+      return false;
+    } finally {
+      configSyncInFlight = false;
+    }
+  }
+
+  function startWorkspaceConfigLiveSync() {
+    if (configSyncTimer) return;
+    configSyncTimer = setInterval(() => {
+      if (appAuthenticated && !document.hidden) {
+        void checkWorkspaceConfigUpdates();
+      }
+    }, 5000);
+    window.addEventListener('focus', () => {
+      if (appAuthenticated) void checkWorkspaceConfigUpdates();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (appAuthenticated && !document.hidden) void checkWorkspaceConfigUpdates();
+    });
+    window.addEventListener('storage', (event) => {
+      if (event.key === UI_PREFS_KEY && event.newValue) {
+        try {
+          applyWorkspaceConfig(JSON.parse(event.newValue), { persistLocal: false });
+        } catch {
+          // ignore invalid cross-tab storage payload
+        }
+      }
+    });
+  }
 
   const portalSession = StudioStorageAdapter.loadSession();
 
@@ -330,11 +511,17 @@
 
   function updateFooterAppointmentSummary() {
     const summary = $('footerAppointmentSummary');
+    const btn = $('footerAppointmentBtn');
     if (!summary) return;
     const selected = DATA.appointmentLocations.find(([code]) => code === $('appointmentLocation')?.value);
     const locationName = selected ? selected[1].split(' / ')[0] : 'Choose location';
     const date = $('appointmentDateBs')?.value?.trim();
-    summary.textContent = date ? `${locationName} · ${date}` : `${locationName} · Choose date`;
+    const slot = $('appointmentTimeSlot')?.value?.trim();
+    const text = date
+      ? (slot && slot !== 'Contact Nearest DAO/AAO' ? `${locationName} · ${date} · ${slot}` : `${locationName} · ${date}`)
+      : `${locationName} · Choose date`;
+    summary.textContent = text;
+    if (btn) btn.title = selected ? `${selected[1]}${date ? ` (${date} BS)` : ''}${slot ? ` · ${slot}` : ''}` : 'Choose location & date';
   }
 
   function setPortalVerified(verified, extra = {}) {
@@ -385,6 +572,21 @@
     const validKeys = new Set(TABLE_COLUMNS.map((column) => column.key));
     const normalized = [...new Set(columns.filter((key) => validKeys.has(key)))];
     return normalized.length ? normalized : [...DEFAULT_TABLE_COLUMNS];
+  }
+
+  function normalizeActionButtons(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const recSrc = src.records && typeof src.records === 'object' ? src.records : {};
+    const pvSrc = src.prevoterlist && typeof src.prevoterlist === 'object' ? src.prevoterlist : {};
+    const records = {};
+    RECORD_ACTION_BUTTONS.forEach(({ key }) => {
+      records[key] = recSrc[key] === undefined ? DEFAULT_ACTION_BUTTONS.records[key] : Boolean(recSrc[key]);
+    });
+    const prevoterlist = {};
+    PREVOTER_ACTION_BUTTONS.forEach(({ key }) => {
+      prevoterlist[key] = pvSrc[key] === undefined ? DEFAULT_ACTION_BUTTONS.prevoterlist[key] : Boolean(pvSrc[key]);
+    });
+    return { records, prevoterlist };
   }
 
   function normalizeAppointmentLocation(location) {
@@ -502,7 +704,7 @@
     selectEl._searchInput.value = hasVal ? selectedOpt.textContent : '';
     const firstOpt = selectEl.options[0];
     const basePlaceholder = firstOpt && firstOpt.value === '' ? firstOpt.textContent : 'Select an option';
-    selectEl._searchInput.placeholder = `${basePlaceholder} (type to search)`;
+    selectEl._searchInput.placeholder = selectEl.closest('#regForm') ? '' : `${basePlaceholder} (type to search)`;
     if (selectEl._searchClear) {
       selectEl._searchClear.classList.toggle('hidden', !hasVal);
     }
@@ -946,12 +1148,14 @@
       setCollapsibleState('spouseBody', true);
     }
 
-    if (isMarried) {
-      badge.textContent = 'Required';
-      badge.className = 'badge-required';
-    } else {
-      badge.textContent = 'Optional';
-      badge.className = 'badge-optional';
+    if (badge) {
+      if (isMarried) {
+        badge.textContent = 'Required';
+        badge.className = 'badge-required';
+      } else {
+        badge.textContent = 'Optional';
+        badge.className = 'badge-optional';
+      }
     }
 
     reqFields.forEach((id) => {
@@ -1114,18 +1318,91 @@
     return age;
   }
 
-  function updateApplicantAgeValidation(adDate) {
+  const UNDER_16_ERROR_MSG = 'Applicant must be at least 16 years old.';
+  const UNDER_16_CC_ISSUE_MSG = 'Citizenship issue date (Jari Miti) must be at least 16 years after Date of Birth.';
+
+  function getCompletedYearsBetweenYmd(startYmd, endYmd) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(startYmd) || !/^\d{4}-\d{2}-\d{2}$/.test(endYmd)) return null;
+    const [sy, sm, sd] = startYmd.split('-').map(Number);
+    const [ey, em, ed] = endYmd.split('-').map(Number);
+    let years = ey - sy;
+    if (em < sm || (em === sm && ed < sd)) years -= 1;
+    return years;
+  }
+
+  function getEffectiveApplicantBsDob() {
+    const bsClean = $('dobLoc') ? NU.toAsciiDigits($('dobLoc').value.trim()) : '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(bsClean) && NU.bsToAd(bsClean)) return bsClean;
+    const adVal = $('dob') ? $('dob').value.trim() : '';
+    if (isValidAdDate(adVal)) {
+      const converted = NU.adToBs(adVal);
+      if (converted) return converted;
+    }
+    return '';
+  }
+
+  function getCitizenshipIssueBsDate() {
+    const issueClean = $('ccIssuingDateLoc') ? NU.toAsciiDigits($('ccIssuingDateLoc').value.trim()) : '';
+    return (/^\d{4}-\d{2}-\d{2}$/.test(issueClean) && NU.bsToAd(issueClean)) ? issueClean : '';
+  }
+
+  function updateCitizenshipIssueAgeValidation({ announce = false } = {}) {
+    const issueEl = $('ccIssuingDateLoc');
+    if (!issueEl) return true;
+    const dobBs = getEffectiveApplicantBsDob();
+    const issueBs = getCitizenshipIssueBsDate();
+    const diffYears = (dobBs && issueBs) ? getCompletedYearsBetweenYmd(dobBs, issueBs) : null;
+    if (diffYears !== null && diffYears < 16) {
+      setFieldError(issueEl, UNDER_16_CC_ISSUE_MSG);
+      if (announce) showToast(UNDER_16_CC_ISSUE_MSG);
+      return false;
+    }
+    const err = issueEl.closest('.field-group')?.querySelector('.field-error');
+    if (err?.textContent === UNDER_16_CC_ISSUE_MSG) {
+      clearFieldError(issueEl);
+    }
+    const banner = $('validationBanner');
+    const bannerText = $('validationBannerText');
+    if (banner && bannerText && bannerText.textContent === UNDER_16_CC_ISSUE_MSG) {
+      banner.classList.add('hidden');
+    }
+    return true;
+  }
+
+  function getEffectiveApplicantAdDob() {
+    const adVal = $('dob') ? $('dob').value.trim() : '';
+    const bsClean = $('dobLoc') ? NU.toAsciiDigits($('dobLoc').value.trim()) : '';
+    const convertedFromBs = /^\d{4}-\d{2}-\d{2}$/.test(bsClean) ? NU.bsToAd(bsClean) : '';
+    if (convertedFromBs) return convertedFromBs;
+    return isValidAdDate(adVal) ? adVal : '';
+  }
+
+  function updateApplicantAgeValidation(adDate = '') {
     const dobBs = $('dobLoc');
-    const age = getAgeFromAdDate(adDate);
-    if (age === null) return;
-    if (age < 16) {
-      setFieldError(dobBs, 'Applicants must be at least 16 years old.');
+    const dobAd = $('dob');
+    const resolvedAd = isValidAdDate(adDate) ? adDate : getEffectiveApplicantAdDob();
+    const age = resolvedAd ? getAgeFromAdDate(resolvedAd) : null;
+    let valid = true;
+    if (age !== null && age < 16) {
+      if (dobBs) setFieldError(dobBs, UNDER_16_ERROR_MSG);
+      if (dobAd) setFieldError(dobAd, UNDER_16_ERROR_MSG);
+      valid = false;
     } else {
-      const error = dobBs.closest('.field-group')?.querySelector('.field-error');
-      if (error?.textContent === 'Applicants must be at least 16 years old.') {
-        clearFieldError(dobBs);
+      [dobBs, dobAd].forEach((el) => {
+        if (!el) return;
+        const error = el.closest('.field-group')?.querySelector('.field-error');
+        if (error?.textContent === UNDER_16_ERROR_MSG) {
+          clearFieldError(el);
+        }
+      });
+      const banner = $('validationBanner');
+      const bannerText = $('validationBannerText');
+      if (banner && bannerText && bannerText.textContent.includes('16 years old')) {
+        banner.classList.add('hidden');
       }
     }
+    const issueValid = updateCitizenshipIssueAgeValidation();
+    return valid && issueValid;
   }
 
   function formatYmdDigitsNepali(raw) {
@@ -1215,6 +1492,23 @@
         }
         clearFieldError(dobAd);
       });
+    }
+
+    const ccIssueBs = $('ccIssuingDateLoc');
+    if (ccIssueBs) {
+      const validateIssueLive = () => {
+        const clean = NU.toAsciiDigits(ccIssueBs.value.trim());
+        if (clean.length < 10) return;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(clean) || !NU.bsToAd(clean)) {
+          setFieldError(ccIssueBs, 'Enter a valid BS date in YYYY-MM-DD format.');
+          return;
+        }
+        updateCitizenshipIssueAgeValidation({ announce: true });
+      };
+      ccIssueBs.addEventListener('input', (e) => {
+        if (!e.isComposing) validateIssueLive();
+      });
+      ccIssueBs.addEventListener('blur', validateIssueLive);
     }
 
     // Default appointment date to tomorrow (or Sunday if Saturday) synced to Nepali BS input + popup
@@ -1660,11 +1954,22 @@
 
     let lastAutoSlotSearchKey = '';
 
+    function setSlotsMetaMessage(msg) {
+      if ($('slotsMeta')) $('slotsMeta').textContent = msg;
+      if ($('popupSlotsMeta')) $('popupSlotsMeta').textContent = msg;
+    }
+
+    function renderSlotsMessageRow(html) {
+      if (tbody) tbody.innerHTML = html;
+      if ($('popupSlotsTableBody')) $('popupSlotsTableBody').innerHTML = html;
+    }
+
     function applySelectedSlot(slotTime, locText, dateVal, bsDateNp, focusSubmitBtn = false) {
       $('appointmentTimeSlot').value = slotTime;
       $('selectedSlotLabel').textContent = `${locText.split(' / ')[0]} — ${dateVal}${bsDateNp ? ` (${bsDateNp} BS)` : ''} · ${slotTime}`;
       $('selectedSlotSummary').classList.remove('hidden');
       $('validationBanner').classList.add('hidden');
+      updateFooterAppointmentSummary();
       showToast(`Selected ${slotTime}${bsDateNp ? ` (${bsDateNp} BS)` : ''}`);
       if (focusSubmitBtn && $('submitBtn')) {
         setTimeout(() => {
@@ -1673,16 +1978,31 @@
       }
     }
 
-    function renderSlotsTable(slots, locText, dateVal, bsDateNp, autoSelectFirst = false) {
-      tbody.innerHTML = '';
-      let autoSelected = false;
-      const currentSlot = $('appointmentTimeSlot').value;
+    function syncSelectedRowStyles(containers, selectedTime) {
+      containers.forEach((container) => {
+        if (!container) return;
+        container.querySelectorAll('tr').forEach((r) => {
+          const isMatch = r.dataset.slotTime === selectedTime;
+          r.classList.toggle('selected-row', isMatch);
+          const b = r.querySelector('.select-slot-btn');
+          if (b && !b.disabled) {
+            b.textContent = isMatch ? 'Selected ✓' : 'Select Slot';
+            b.className = `${isMatch ? 'btn-success' : 'btn-primary'} btn-sm select-slot-btn`;
+          }
+        });
+      });
+    }
 
-      slots.forEach((slot, idx) => {
+    function renderSlotsTable(slots, locText, dateVal, bsDateNp, autoSelectFirst = false) {
+      const popupTbody = $('popupSlotsTableBody');
+      tbody.innerHTML = '';
+      if (popupTbody) popupTbody.innerHTML = '';
+      let autoSelected = false;
+      let chosenSlotTime = $('appointmentTimeSlot').value;
+
+      const buildRow = (slot, idx, isSelected) => {
         const tr = document.createElement('tr');
-        const shouldAutoSelect = autoSelectFirst && !autoSelected && slot.quota > 0;
-        const isSelected = shouldAutoSelect || (!autoSelectFirst && currentSlot === slot.time);
-        if (shouldAutoSelect) autoSelected = true;
+        tr.dataset.slotTime = slot.time;
         if (isSelected) tr.classList.add('selected-row');
 
         let quotaClass = 'quota-high';
@@ -1702,18 +2022,24 @@
 
         const btn = tr.querySelector('.select-slot-btn');
         btn.addEventListener('click', () => {
-          tbody.querySelectorAll('tr').forEach((r) => r.classList.remove('selected-row'));
-          tbody.querySelectorAll('.select-slot-btn').forEach((b) => {
-            b.textContent = 'Select Slot';
-            b.className = 'btn-primary btn-sm select-slot-btn';
-          });
-          tr.classList.add('selected-row');
-          btn.textContent = 'Selected ✓';
-          btn.className = 'btn-success btn-sm select-slot-btn';
-          applySelectedSlot(slot.time, locText, dateVal, bsDateNp, true);
+          syncSelectedRowStyles([tbody, popupTbody], slot.time);
+          const inPopup = Boolean($('appointmentPickerModal') && !$('appointmentPickerModal').classList.contains('hidden'));
+          applySelectedSlot(slot.time, locText, dateVal, bsDateNp, !inPopup);
+          if (previewMode) buildPreview();
         });
+        return tr;
+      };
 
-        tbody.appendChild(tr);
+      slots.forEach((slot, idx) => {
+        const shouldAutoSelect = autoSelectFirst && !autoSelected && slot.quota > 0;
+        const isSelected = shouldAutoSelect || (!autoSelectFirst && chosenSlotTime === slot.time);
+        if (shouldAutoSelect) {
+          autoSelected = true;
+          chosenSlotTime = slot.time;
+        }
+
+        tbody.appendChild(buildRow(slot, idx, isSelected));
+        if (popupTbody) popupTbody.appendChild(buildRow(slot, idx, isSelected));
 
         if (shouldAutoSelect) {
           applySelectedSlot(slot.time, locText, dateVal, bsDateNp, true);
@@ -1771,6 +2097,8 @@
       $('appointmentTimeSlot').value = '';
       $('selectedSlotSummary').classList.add('hidden');
       slotsPanel.classList.remove('hidden');
+      syncSelectedRowStyles([tbody, $('popupSlotsTableBody')], '');
+      updateFooterAppointmentSummary();
     });
 
     function startSlotSearch(options) {
@@ -1816,9 +2144,21 @@
       }
 
       const locText = locSelect.options[locSelect.selectedIndex].textContent;
+      const popupSearchBtn = $('popupSearchSlotsBtn');
+      const autoBtn = $('popupAutoSearchSlotsBtn');
       const prevBtnHtml = searchBtn.innerHTML;
+      const prevPopupBtnHtml = popupSearchBtn ? popupSearchBtn.innerHTML : '';
+      const prevAutoBtnHtml = autoBtn ? autoBtn.innerHTML : '';
       searchBtn.disabled = true;
       searchBtn.textContent = autoAdvance ? 'Auto Searching...' : 'Checking Slots...';
+      if (popupSearchBtn) {
+        popupSearchBtn.disabled = true;
+        if (!autoAdvance) popupSearchBtn.textContent = 'Searching...';
+      }
+      if (autoBtn) {
+        autoBtn.disabled = true;
+        if (autoAdvance) autoBtn.textContent = 'Scanning Dates...';
+      }
 
       const maxDaysToScan = autoAdvance ? 45 : 1;
       let lastEarliestDate = '';
@@ -1838,7 +2178,7 @@
 
           const bsDateAscii = bsPrecheck;
           const bsDateNp = bsDateAscii ? NU.toDevanagariDigits(bsDateAscii) : '';
-          $('slotsMeta').textContent = `${locText.split(' / ')[0]} · Checking ${cursorDate}${bsDateNp ? ` (BS ${bsDateNp})` : ''}...`;
+          setSlotsMetaMessage(`${locText.split(' / ')[0]} · Checking ${cursorDate}${bsDateNp ? ` (BS ${bsDateNp})` : ''}...`);
           if (autoAdvance && $('appointmentDateBsHint')) {
             $('appointmentDateBsHint').textContent = `Searching slots on ${cursorDate}${bsDateNp ? ` (BS ${bsDateNp})` : ''}...`;
           }
@@ -1883,13 +2223,13 @@
           if (data.isHoliday) {
             addPortalHolidays([cursorDate, bsDateAscii]);
             if (!autoAdvance) {
-              $('slotsMeta').textContent = `${locText.split(' / ')[0]} · ${cursorDate}${bsDateNp ? ` (BS ${bsDateNp})` : ''}`;
-              tbody.innerHTML = `
+              setSlotsMetaMessage(`${locText.split(' / ')[0]} · ${cursorDate}${bsDateNp ? ` (BS ${bsDateNp})` : ''}`);
+              renderSlotsMessageRow(`
                 <tr>
                   <td colspan="4" style="text-align:center; padding:16px; color:#b45309;">
                     ${escapeHtml(bsDateNp || cursorDate)} is a Public Holiday (${escapeHtml(data.holidayReason || 'Holiday')}). No slots available.
                   </td>
-                </tr>`;
+                </tr>`);
               slotsPanel.classList.remove('hidden');
               return;
             }
@@ -1905,7 +2245,7 @@
 
           const hasCapacity = slots.some((s) => s.quota > 0);
           if (hasCapacity) {
-            $('slotsMeta').textContent = `${locText.split(' / ')[0]} · ${cursorDate}${bsDateNp ? ` (BS ${bsDateNp})` : ''}`;
+            setSlotsMetaMessage(`${locText.split(' / ')[0]} · ${cursorDate}${bsDateNp ? ` (BS ${bsDateNp})` : ''}`);
             if ($('appointmentDateBsHint')) {
               $('appointmentDateBsHint').textContent = `${bsDateNp ? `BS ${bsDateNp}` : cursorDate}${lastEarliestDate ? ` · Earliest BS: ${lastEarliestDate}` : ''}`;
             }
@@ -1914,13 +2254,13 @@
           }
 
           if (!autoAdvance) {
-            $('slotsMeta').textContent = `${locText.split(' / ')[0]} · ${cursorDate}${bsDateNp ? ` (BS ${bsDateNp})` : ''}`;
-            tbody.innerHTML = `
+            setSlotsMetaMessage(`${locText.split(' / ')[0]} · ${cursorDate}${bsDateNp ? ` (BS ${bsDateNp})` : ''}`);
+            renderSlotsMessageRow(`
               <tr>
                 <td colspan="4" style="text-align:center; padding:16px; color:#64748b;">
                   No slots with capacity on ${bsDateNp || cursorDate}.${lastEarliestDate ? ` Earliest available BS date: <strong>${escapeHtml(lastEarliestDate)}</strong>` : ''}
                 </td>
-              </tr>`;
+              </tr>`);
             slotsPanel.classList.remove('hidden');
             return;
           }
@@ -1929,12 +2269,12 @@
         }
 
         // Scanned all days without finding any open slot
-        tbody.innerHTML = `
+        renderSlotsMessageRow(`
           <tr>
             <td colspan="4" style="text-align:center; padding:16px; color:#64748b;">
               No open slots found over the next ${maxDaysToScan} working days.${lastEarliestDate ? ` Portal earliest available BS: <strong>${escapeHtml(lastEarliestDate)}</strong>` : ''}
             </td>
-          </tr>`;
+          </tr>`);
         slotsPanel.classList.remove('hidden');
       } catch (err) {
         if (mySearchId === activeSlotSearchId) {
@@ -1944,6 +2284,14 @@
         if (mySearchId === activeSlotSearchId) {
           searchBtn.disabled = false;
           searchBtn.innerHTML = prevBtnHtml;
+          if (popupSearchBtn) {
+            popupSearchBtn.disabled = false;
+            popupSearchBtn.innerHTML = prevPopupBtnHtml;
+          }
+          if (autoBtn) {
+            autoBtn.disabled = false;
+            autoBtn.innerHTML = prevAutoBtnHtml;
+          }
         }
       }
     }
@@ -1971,9 +2319,10 @@
   }
 
   function validateStep(stepIdx) {
-    const tab = tabs[stepIdx];
+    const tab = previewMode && stepIdx === 4 ? $('preview') : tabs[stepIdx];
     const banner = $('validationBanner');
     banner.classList.add('hidden');
+    if (!tab) return true;
 
     let firstInvalid = null;
     const fields = Array.from(tab.querySelectorAll('input:not([type="hidden"]):not(.search-select-input):not(.native-date-proxy), select, textarea'));
@@ -2049,13 +2398,19 @@
     });
 
     let ageBlocked = false;
+    let ccIssueAgeBlocked = false;
     if (stepIdx === 0) {
-      const dobBs = NU.toAsciiDigits($('dobLoc').value.trim());
-      const convertedDob = /^\d{4}-\d{2}-\d{2}$/.test(dobBs) ? NU.bsToAd(dobBs) : '';
-      if (convertedDob && convertedDob === $('dob').value && getAgeFromAdDate(convertedDob) < 16) {
-        setFieldError($('dobLoc'), 'Applicants must be at least 16 years old.');
+      const effectiveDob = getEffectiveApplicantAdDob();
+      const applicantAge = effectiveDob ? getAgeFromAdDate(effectiveDob) : null;
+      if (applicantAge !== null && applicantAge < 16) {
+        setFieldError($('dobLoc'), UNDER_16_ERROR_MSG);
+        setFieldError($('dob'), UNDER_16_ERROR_MSG);
         firstInvalid = firstInvalid || $('dobLoc');
         ageBlocked = true;
+      }
+      if (!updateCitizenshipIssueAgeValidation({ announce: false })) {
+        firstInvalid = firstInvalid || $('ccIssuingDateLoc');
+        ccIssueAgeBlocked = true;
       }
     }
 
@@ -2072,9 +2427,15 @@
 
     if (firstInvalid) {
       banner.classList.remove('hidden');
-      $('validationBannerText').textContent = ageBlocked
-        ? 'Applicants must be at least 16 years old to continue.'
-        : 'Please complete all highlighted mandatory fields before continuing.';
+      const alertMsg = ccIssueAgeBlocked
+        ? UNDER_16_CC_ISSUE_MSG
+        : ageBlocked
+          ? 'Applicants must be at least 16 years old to continue.'
+          : 'Please complete all highlighted mandatory fields before continuing.';
+      $('validationBannerText').textContent = alertMsg;
+      if (ccIssueAgeBlocked || ageBlocked) {
+        showToast(alertMsg);
+      }
       const focusTarget = firstInvalid._searchInput || firstInvalid;
       focusTarget.scrollIntoView({ behavior: 'smooth', block: 'center' });
       focusTarget.focus({ preventScroll: true });
@@ -2095,27 +2456,32 @@
     return el.value.trim();
   }
 
-  function renderPreviewCard(title, stepIndex, rows) {
+  function renderPreviewCard(title, stepIndex, rows, extraClass = '') {
     const itemsHtml = rows
-      .map(([label, val]) => {
+      .filter(([, val]) => val !== undefined)
+      .map(([label, val, sub]) => {
         const display = val ? escapeHtml(val) : '—';
         const cls = val ? 'preview-value' : 'preview-value empty';
+        const subHtml = sub ? `<span class="preview-subvalue">${escapeHtml(sub)}</span>` : '';
         return `
           <div class="preview-item">
             <span class="preview-label">${escapeHtml(label)}</span>
-            <span class="${cls}">${display}</span>
+            <div class="preview-val-col">
+              <span class="${cls}">${display}</span>
+              ${subHtml}
+            </div>
           </div>
         `;
       })
       .join('');
 
     return `
-      <div class="preview-card">
+      <div class="preview-card${extraClass ? ` ${extraClass}` : ''}">
         <div class="preview-card-head">
           <h3>${escapeHtml(title)}</h3>
           <button type="button" class="btn-chip preview-edit-btn" data-jump-step="${stepIndex}">Edit</button>
         </div>
-        <div class="preview-grid">${itemsHtml}</div>
+        <div class="preview-rows">${itemsHtml}</div>
       </div>
     `;
   }
@@ -2128,130 +2494,199 @@
       .replace(/"/g, '&quot;');
   }
 
+  function splitOptionPair(id) {
+    const text = getLabelText(id);
+    if (!text) return { en: '', np: '' };
+    const parts = text.split(/\s*\/\s*/).map((s) => s.trim()).filter(Boolean);
+    if (parts.length <= 1) return { en: text, np: '' };
+    return { en: parts[0], np: parts[parts.length - 1] };
+  }
+
+  function getNepaliOptionText(id) {
+    const { en, np } = splitOptionPair(id);
+    return np || en;
+  }
+
+  function getEnglishOptionText(id) {
+    const { en } = splitOptionPair(id);
+    return en;
+  }
+
+  function formatPreviewAddress(prefix) {
+    const state = getEnglishOptionText(`${prefix}State`);
+    const district = getEnglishOptionText(`${prefix}District`);
+    const mun = getEnglishOptionText(`${prefix}RurMun`);
+    const ward = getLabelText(`${prefix}WardLoc`);
+    const village = getLabelText(`${prefix}VillageTol`);
+    const villageLoc = getLabelText(`${prefix}VillageTolLoc`);
+
+    const regionPart = [state, district, mun].filter(Boolean).join(' - ');
+    const fullLine = [regionPart, ward ? `Ward ${ward}` : '', village].filter(Boolean).join(', ');
+    const subLine = [ward ? `वडा ${ward}` : '', villageLoc].filter(Boolean).join(', ');
+    return { fullLine, subLine };
+  }
+
   function buildPreview() {
     const container = $('previewContent');
-    const sections = [];
+    const fullNameEn = getLabelText('applicantFullName') ||
+      [getLabelText('firstName'), getLabelText('middleName'), getLabelText('lastName')].filter(Boolean).join(' ');
+    const fullNameNp = getLabelText('applicantFullNameLoc') ||
+      [getLabelText('firstNameLoc'), getLabelText('middleNameLoc'), getLabelText('lastNameLoc')].filter(Boolean).join(' ');
+    const reqNo = getLabelText('requestNumber');
+    const apLoc = getEnglishOptionText('appointmentLocation');
+    const apDateAd = getLabelText('appointmentDate');
+    const apDateBs = getLabelText('appointmentDateBs');
+    const apSlot = getLabelText('appointmentTimeSlot');
 
-    sections.push(
-      renderPreviewCard('Appointment & Request Summary', 3, [
-        ['Request No.', getLabelText('requestNumber')],
-        ['Enrollment Location', getLabelText('appointmentLocation')],
-        ['Appointment Date (AD)', getLabelText('appointmentDate')],
-        ['Time Slot', getLabelText('appointmentTimeSlot')]
-      ])
-    );
+    const heroHtml = `
+      <div class="preview-hero-banner">
+        <div class="preview-hero-cell">
+          <span class="preview-hero-label">Applicant</span>
+          <strong class="preview-hero-value">${escapeHtml(fullNameEn || '—')}</strong>
+          ${fullNameNp ? `<span class="preview-hero-sub">${escapeHtml(fullNameNp)}</span>` : ''}
+        </div>
+        <div class="preview-hero-cell">
+          <span class="preview-hero-label">Reference Number</span>
+          <strong class="preview-hero-value preview-hero-mono">${escapeHtml(reqNo || '—')}</strong>
+          <span class="preview-hero-sub">${escapeHtml(getLabelText('ccNumberLoc') ? `CC: ${getLabelText('ccNumberLoc')}` : 'Ready for submission')}</span>
+        </div>
+        <div class="preview-hero-cell preview-hero-appointment">
+          <div>
+            <span class="preview-hero-label">Appointment Slot</span>
+            <strong class="preview-hero-value">${escapeHtml(apLoc || '—')}</strong>
+            <span class="preview-hero-sub">${escapeHtml([apDateBs ? `${apDateBs} BS` : '', apDateAd, apSlot].filter(Boolean).join(' · ') || 'Not selected')}</span>
+          </div>
+          <button type="button" class="btn-chip preview-appointment-btn" id="previewChangeApptBtn">Change</button>
+        </div>
+      </div>
+    `;
 
     const birthPlace =
       $('birthDistrictPlace').value === '78'
         ? `Other: ${getLabelText('birthDistrictPlaceOtherInput')}`
-        : getLabelText('birthDistrictPlace');
+        : getEnglishOptionText('birthDistrictPlace');
 
-    sections.push(
-      renderPreviewCard('Main Applicant & Citizenship Data', 0, [
-        ['पहिलो नाम (Nepali)', getLabelText('firstNameLoc')],
-        ['First Name (English)', getLabelText('firstName')],
-        ['बीचको नाम (Nepali)', getLabelText('middleNameLoc')],
-        ['Middle Name (English)', getLabelText('middleName')],
-        ['थर (Nepali)', getLabelText('lastNameLoc')],
-        ['Last Name (English)', getLabelText('lastName')],
-        ['Date of Birth (BS)', getLabelText('dobLoc')],
-        ['Date of Birth (AD)', getLabelText('dob')],
-        ['Birth Place', birthPlace],
-        ['Citizenship Type', getLabelText('ccType')],
-        ['Citizenship No.', getLabelText('ccNumberLoc')],
-        ['Issuing District', getLabelText('ccIssuingDistrict')],
-        ['Issuing Date (BS)', getLabelText('ccIssuingDateLoc')]
-      ])
-    );
+    const applicantCard = renderPreviewCard('Personal & Citizenship Details', 0, [
+      ['Full Name (English)', fullNameEn],
+      ['पूरा नाम (नेपाली)', fullNameNp],
+      ['Date of Birth', [getLabelText('dobLoc') ? `${getLabelText('dobLoc')} BS` : '', getLabelText('dob') ? `${getLabelText('dob')} AD` : ''].filter(Boolean).join(' / ')],
+      ['Birth Place', birthPlace],
+      ['Citizenship Type', getNepaliOptionText('ccType')],
+      ['Citizenship No.', getLabelText('ccNumberLoc')],
+      ['Issuing District & Date', [getEnglishOptionText('ccIssuingDistrict'), getLabelText('ccIssuingDateLoc') ? `${getLabelText('ccIssuingDateLoc')} BS` : ''].filter(Boolean).join(' · ')],
+      ['Gender', getEnglishOptionText('gender')],
+      ['Marital Status', getEnglishOptionText('maritalStatus')]
+    ]);
 
-    sections.push(
-      renderPreviewCard('Additional Information', 0, [
-        ['Gender', getLabelText('gender')],
-        ['Marital Status', getLabelText('maritalStatus')],
-        ['Father Status', getLabelText('fatherStatus')]
-      ])
-    );
+    const permFormatted = formatPreviewAddress('perm');
+    const tempFormatted = formatPreviewAddress('temp');
 
-    sections.push(
-      renderPreviewCard('Contact & Permanent Address', 1, [
-        ['Mobile No. (Own Number)', getLabelText('mobilePhone')],
-        ['Secondary Phone No. (For Call)', getLabelText('secondaryPhone')],
-        ['Province', getLabelText('permState')],
-        ['District', getLabelText('permDistrict')],
-        ['Rural / Municipality', getLabelText('permRurMun')],
-        ['Ward No.', getLabelText('permWardLoc')],
-        ['गाउं/ टोल (Nepali)', getLabelText('permVillageTolLoc')],
-        ['Village/Tole (English)', getLabelText('permVillageTol')]
-      ])
-    );
+    const contactRows = [
+      ['Mobile No.', getLabelText('mobilePhone')],
+      ['Permanent Address', permFormatted.fullLine, permFormatted.subLine]
+    ];
+    if (tempFormatted.fullLine) {
+      contactRows.push(['Temporary Address', tempFormatted.fullLine, tempFormatted.subLine]);
+    }
+    const contactCard = renderPreviewCard('Contact & Address Details', 1, contactRows);
 
-    sections.push(
-      renderPreviewCard('Temporary Address', 1, [
-        ['Province', getLabelText('tempState')],
-        ['District', getLabelText('tempDistrict')],
-        ['Rural / Municipality', getLabelText('tempRurMun')],
-        ['Ward No.', getLabelText('tempWardLoc')],
-        ['गाउं/ टोल (Nepali)', getLabelText('tempVillageTolLoc')],
-        ['Village/Tole (English)', getLabelText('tempVillageTol')]
-      ])
-    );
-
+    const familyEntries = [];
     if ($('fatherStatus').value !== '2') {
-      sections.push(
-        renderPreviewCard("Father's Details", 2, [
-          ['Full Name (English)', [getLabelText('fatherFirstName'), getLabelText('fatherMiddleName'), getLabelText('fatherLastName')].filter(Boolean).join(' ')],
-          ['Full Name (Nepali)', [getLabelText('fatherFirstNameLoc'), getLabelText('fatherMiddleNameLoc'), getLabelText('fatherLastNameLoc')].filter(Boolean).join(' ')],
-          ['Address', [getLabelText('fatherVillageTolLoc'), getLabelText('fatherWardLoc') ? `Ward ${getLabelText('fatherWardLoc')}` : '', getLabelText('fatherRurMun'), getLabelText('fatherDistrict'), getLabelText('fatherForeignAddressLoc')].filter(Boolean).join(', ')]
-        ])
-      );
+      familyEntries.push([
+        'Father',
+        getLabelText('fatherFullName') || [getLabelText('fatherFirstName'), getLabelText('fatherMiddleName'), getLabelText('fatherLastName')].filter(Boolean).join(' '),
+        getLabelText('fatherFullNameLoc') || [getLabelText('fatherFirstNameLoc'), getLabelText('fatherMiddleNameLoc'), getLabelText('fatherLastNameLoc')].filter(Boolean).join(' '),
+        [getLabelText('fatherVillageTolLoc'), getLabelText('fatherWardLoc') ? `Ward ${getLabelText('fatherWardLoc')}` : '', getLabelText('fatherRurMun').split(' / ')[0], getLabelText('fatherDistrict').split(' / ')[0], getLabelText('fatherForeignAddressLoc')].filter(Boolean).join(', ')
+      ]);
     }
-
-    sections.push(
-      renderPreviewCard("Mother's Details", 2, [
-        ['Full Name (English)', [getLabelText('motherFirstName'), getLabelText('motherMiddleName'), getLabelText('motherLastName')].filter(Boolean).join(' ')],
-        ['Full Name (Nepali)', [getLabelText('motherFirstNameLoc'), getLabelText('motherMiddleNameLoc'), getLabelText('motherLastNameLoc')].filter(Boolean).join(' ')],
-        ['Address', [getLabelText('motherVillageTolLoc'), getLabelText('motherWardLoc') ? `Ward ${getLabelText('motherWardLoc')}` : '', getLabelText('motherRurMun'), getLabelText('motherDistrict'), getLabelText('motherForeignAddressLoc')].filter(Boolean).join(', ')]
-      ])
-    );
-
-    sections.push(
-      renderPreviewCard('Grandparents Details', 2, [
-        ['GrandFather (English)', [getLabelText('grandFatherFirstName'), getLabelText('grandFatherMiddleName'), getLabelText('grandFatherLastName')].filter(Boolean).join(' ')],
-        ['GrandFather (Nepali)', [getLabelText('grandFatherFirstNameLoc'), getLabelText('grandFatherMiddleNameLoc'), getLabelText('grandFatherLastNameLoc')].filter(Boolean).join(' ')],
-        ['GrandMother (English)', [getLabelText('grandMotherFirstName'), getLabelText('grandMotherMiddleName'), getLabelText('grandMotherLastName')].filter(Boolean).join(' ')],
-        ['GrandMother (Nepali)', [getLabelText('grandMotherFirstNameLoc'), getLabelText('grandMotherMiddleNameLoc'), getLabelText('grandMotherLastNameLoc')].filter(Boolean).join(' ')]
-      ])
-    );
-
-    if (!$('spouseCard').classList.contains('hidden') && (getLabelText('spouseFirstName') || getLabelText('spouseFirstNameLoc'))) {
-      const spouseRows = [
-        ['Full Name (English)', [getLabelText('spouseFirstName'), getLabelText('spouseMiddleName'), getLabelText('spouseLastName')].filter(Boolean).join(' ')],
-        ['Full Name (Nepali)', [getLabelText('spouseFirstNameLoc'), getLabelText('spouseMiddleNameLoc'), getLabelText('spouseLastNameLoc')].filter(Boolean).join(' ')]
-      ];
-      if ($('ccType').value === '3' || getLabelText('spouseCCNumberLoc')) {
-        spouseRows.push(['Spouse Citizenship No.', getLabelText('spouseCCNumberLoc')]);
-      }
-      sections.push(renderPreviewCard("Spouse's Details", 2, spouseRows));
+    familyEntries.push([
+      'Mother',
+      getLabelText('motherFullName') || [getLabelText('motherFirstName'), getLabelText('motherMiddleName'), getLabelText('motherLastName')].filter(Boolean).join(' '),
+      getLabelText('motherFullNameLoc') || [getLabelText('motherFirstNameLoc'), getLabelText('motherMiddleNameLoc'), getLabelText('motherLastNameLoc')].filter(Boolean).join(' '),
+      [getLabelText('motherVillageTolLoc'), getLabelText('motherWardLoc') ? `Ward ${getLabelText('motherWardLoc')}` : '', getLabelText('motherRurMun').split(' / ')[0], getLabelText('motherDistrict').split(' / ')[0], getLabelText('motherForeignAddressLoc')].filter(Boolean).join(', ')
+    ]);
+    familyEntries.push([
+      'GrandFather',
+      getLabelText('grandFatherFullName') || [getLabelText('grandFatherFirstName'), getLabelText('grandFatherMiddleName'), getLabelText('grandFatherLastName')].filter(Boolean).join(' '),
+      getLabelText('grandFatherFullNameLoc') || [getLabelText('grandFatherFirstNameLoc'), getLabelText('grandFatherMiddleNameLoc'), getLabelText('grandFatherLastNameLoc')].filter(Boolean).join(' '),
+      ''
+    ]);
+    familyEntries.push([
+      'GrandMother',
+      getLabelText('grandMotherFullName') || [getLabelText('grandMotherFirstName'), getLabelText('grandMotherMiddleName'), getLabelText('grandMotherLastName')].filter(Boolean).join(' '),
+      getLabelText('grandMotherFullNameLoc') || [getLabelText('grandMotherFirstNameLoc'), getLabelText('grandMotherMiddleNameLoc'), getLabelText('grandMotherLastNameLoc')].filter(Boolean).join(' '),
+      ''
+    ]);
+    if (!$('spouseCard').classList.contains('hidden') && (getLabelText('spouseFullName') || getLabelText('spouseFullNameLoc') || getLabelText('spouseFirstName'))) {
+      familyEntries.push([
+        'Spouse',
+        getLabelText('spouseFullName') || [getLabelText('spouseFirstName'), getLabelText('spouseMiddleName'), getLabelText('spouseLastName')].filter(Boolean).join(' '),
+        getLabelText('spouseFullNameLoc') || [getLabelText('spouseFirstNameLoc'), getLabelText('spouseMiddleNameLoc'), getLabelText('spouseLastNameLoc')].filter(Boolean).join(' '),
+        getLabelText('spouseCCNumberLoc') ? `CC: ${getLabelText('spouseCCNumberLoc')}` : ''
+      ]);
     }
-
     if ($('enableGuardianToggle').checked) {
-      sections.push(
-        renderPreviewCard("Guardian's Details", 2, [
-          ['Full Name (Nepali)', [getLabelText('guardianFirstNameLoc'), getLabelText('guardianMiddleNameLoc'), getLabelText('guardianLastNameLoc')].filter(Boolean).join(' ')],
-          ['Full Name (English)', [getLabelText('guardianFirstName'), getLabelText('guardianMiddleName'), getLabelText('guardianLastName')].filter(Boolean).join(' ')],
-          ['Citizenship No.', getLabelText('guardianCCNumberLoc')],
-          ['NIN', getLabelText('guardianNinLoc')],
-          ['Address', [getLabelText('guardianVillageTolLoc'), getLabelText('guardianRurMun'), getLabelText('guardianDistrict')].filter(Boolean).join(', ')]
-        ])
-      );
+      familyEntries.push([
+        'Guardian',
+        getLabelText('guardianFullName') || [getLabelText('guardianFirstName'), getLabelText('guardianMiddleName'), getLabelText('guardianLastName')].filter(Boolean).join(' '),
+        getLabelText('guardianFullNameLoc') || [getLabelText('guardianFirstNameLoc'), getLabelText('guardianMiddleNameLoc'), getLabelText('guardianLastNameLoc')].filter(Boolean).join(' '),
+        [getLabelText('guardianCCNumberLoc') ? `CC: ${getLabelText('guardianCCNumberLoc')}` : '', getLabelText('guardianNinLoc') ? `NIN: ${getLabelText('guardianNinLoc')}` : '', getLabelText('guardianDistrict').split(' / ')[0]].filter(Boolean).join(' · ')
+      ]);
     }
 
-    container.innerHTML = sections.join('');
+    const familyTableRows = familyEntries.map(([rel, en, np, extra]) => `
+      <tr>
+        <th>${escapeHtml(rel)}</th>
+        <td>
+          <div class="preview-family-name-en">${escapeHtml(en || '—')}</div>
+          ${np ? `<div class="preview-family-name-np">${escapeHtml(np)}</div>` : ''}
+        </td>
+        <td class="preview-family-extra">${escapeHtml(extra || '—')}</td>
+      </tr>
+    `).join('');
+
+    const familyCard = `
+      <div class="preview-card preview-family-card">
+        <div class="preview-card-head">
+          <h3>Family Details</h3>
+          <button type="button" class="btn-chip preview-edit-btn" data-jump-step="2">Edit</button>
+        </div>
+        <div class="preview-family-table-wrap">
+          <table class="preview-family-table">
+            <thead>
+              <tr>
+                <th>Relation</th>
+                <th>Full Name (EN / नेपाली)</th>
+                <th>Details / Address</th>
+              </tr>
+            </thead>
+            <tbody>${familyTableRows}</tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    container.innerHTML = `
+      ${heroHtml}
+      <div class="preview-board-grid">
+        <div class="preview-col-left">
+          ${applicantCard}
+          ${contactCard}
+        </div>
+        <div class="preview-col-right">
+          ${familyCard}
+        </div>
+      </div>
+    `;
     container.querySelectorAll('.preview-edit-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         goToStep(Number(btn.dataset.jumpStep));
       });
     });
+    const apptBtn = $('previewChangeApptBtn');
+    if (apptBtn && $('footerAppointmentBtn')) {
+      apptBtn.addEventListener('click', () => $('footerAppointmentBtn').click());
+    }
   }
 
   // ==================== STEPPER & NAVIGATION ====================
@@ -2280,37 +2715,18 @@
       connector.classList.toggle('done', idx < currentStep);
     });
 
-    $('prevBtn').style.visibility = currentStep === 0 ? 'hidden' : 'visible';
+    $('prevBtn').style.visibility = '';
+    $('prevBtn').classList.toggle('hidden', currentStep === 0);
     $('nextBtn').classList.toggle('hidden', currentStep === tabs.length - 1);
     $('submitBtn').classList.toggle('hidden', currentStep !== tabs.length - 1);
     $('nextBtn').querySelector('span').textContent = currentStep === 2 ? 'Review & Submit' : 'Continue';
     $('validationBanner').classList.add('hidden');
 
-    const destination = tabs[currentStep];
-    if (destination) {
-      const behavior = uiPrefs.smoothStepScroll ? 'smooth' : 'auto';
-      const needsScroll = Math.abs(destination.getBoundingClientRect().top - 85) > 4;
-      if (stepScrollTimer) clearTimeout(stepScrollTimer);
-      if (stepScrollEndHandler) window.removeEventListener('scrollend', stepScrollEndHandler);
-      stepScrollEndHandler = null;
-      programmaticStepTarget = needsScroll ? targetIdx : null;
-      destination.scrollIntoView({
-        behavior,
-        block: 'start'
-      });
-      if (needsScroll) {
-        const finishStepScroll = () => {
-          if (stepScrollTimer) clearTimeout(stepScrollTimer);
-          window.removeEventListener('scrollend', finishStepScroll);
-          programmaticStepTarget = null;
-          stepScrollTimer = null;
-          stepScrollEndHandler = null;
-        };
-        stepScrollEndHandler = finishStepScroll;
-        window.addEventListener('scrollend', stepScrollEndHandler, { once: true });
-        stepScrollTimer = setTimeout(finishStepScroll, behavior === 'smooth' ? 1500 : 100);
-      }
+    const behavior = uiPrefs.smoothStepScroll ? 'smooth' : 'auto';
+    if ($('regForm') && $('regForm').scrollTo) {
+      $('regForm').scrollTo({ top: 0, behavior });
     }
+    programmaticStepTarget = null;
 
     // Keep focus within the visible form section.
     setTimeout(() => {
@@ -2360,11 +2776,14 @@
 
     buildPreview();
     previewMode = true;
+    currentStep = 4;
     maxVisitedStep = Math.max(maxVisitedStep, 3);
+    tabs.forEach((t) => t.classList.toggle('active', t.id === 'preview'));
     $('regForm').classList.add('is-preview-mode');
     $('preview').hidden = false;
     $('preview').classList.add('active');
-    $('prevBtn').style.visibility = 'visible';
+    $('prevBtn').style.visibility = '';
+    $('prevBtn').classList.remove('hidden');
     $('nextBtn').classList.add('hidden');
     $('submitBtn').classList.remove('hidden');
     $('stepNav3').classList.add('active');
@@ -2376,10 +2795,12 @@
       nav.querySelector('.step-badge').textContent = '✓';
     });
     document.querySelectorAll('.step-connector').forEach((connector) => connector.classList.add('done'));
-    $('preview').scrollIntoView({
-      behavior: uiPrefs.smoothStepScroll ? 'smooth' : 'auto',
-      block: 'start'
-    });
+    if ($('regForm') && $('regForm').scrollTo) {
+      $('regForm').scrollTo({
+        top: 0,
+        behavior: uiPrefs.smoothStepScroll ? 'smooth' : 'auto'
+      });
+    }
     setTimeout(() => $('submitBtn').focus({ preventScroll: true }), 40);
     return true;
   }
@@ -2401,7 +2822,7 @@
     stepNavs.forEach((nav) => {
       nav.addEventListener('click', () => {
         const target = Number(nav.dataset.step);
-        if (target === currentStep) return;
+        if (!previewMode && target === currentStep) return;
         if (target > currentStep) {
           if (!validateStep(currentStep)) return;
           // Allow stepping forward to visited steps or one step ahead
@@ -2437,30 +2858,11 @@
       tabOrder[nextIndex].focus({ preventScroll: true });
     });
 
-    if ('IntersectionObserver' in window) {
-      const sectionObserver = new IntersectionObserver((entries) => {
-        const visibleSections = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
-        const activeSection = visibleSections[0]?.target;
-        if (!activeSection) return;
-        const stepIndex = Number(activeSection.dataset.stepIndex);
-        if (programmaticStepTarget !== null) return;
-        if (stepIndex < 0 || stepIndex > 2 || stepIndex === currentStep) return;
-        currentStep = stepIndex;
-        maxVisitedStep = Math.max(maxVisitedStep, stepIndex);
-        stepNavs.forEach((nav) => {
-          const index = Number(nav.dataset.step);
-          nav.classList.toggle('active', index === stepIndex);
-          nav.classList.toggle('done', index < stepIndex);
-          const badge = nav.querySelector('.step-badge');
-          badge.textContent = index < stepIndex ? '✓' : String(index + 1);
-        });
-      }, { threshold: [0.2, 0.4, 0.65], rootMargin: '-15% 0px -45% 0px' });
-      tabs.slice(0, 3).forEach((section) => sectionObserver.observe(section));
-    }
+    // Separate steps stay isolated (no scroll-spy overriding active step)
 
-    $('submitBtn').addEventListener('click', handleSubmit);
+    $('submitBtn').addEventListener('click', () => {
+      void handleSubmit(false);
+    });
     $('printSlipBtn').addEventListener('click', () => window.print());
 
     // Pressing Enter advances through the form, then submits from the review.
@@ -2477,6 +2879,20 @@
       } else if (currentStep < tabs.length - 1) {
         $('nextBtn').click();
       } else {
+        $('submitBtn').click();
+      }
+    });
+
+    // Also allow Enter on Review screen when focus is outside #regForm inputs
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+      if (currentWorkspaceTab !== 'form' || !formStarted || !previewMode) return;
+      if (document.querySelector('.modal-backdrop:not(.hidden), .app-login-gate:not(.hidden), .app-dialog-backdrop:not(.hidden)')) return;
+      const active = document.activeElement;
+      if (active && active.closest && active.closest('#regForm')) return;
+      if (active && ['BUTTON', 'A', 'TEXTAREA', 'SELECT', 'INPUT'].includes(active.tagName) && active.id !== 'submitBtn') return;
+      e.preventDefault();
+      if ($('submitBtn') && !$('submitBtn').disabled) {
         $('submitBtn').click();
       }
     });
@@ -2559,27 +2975,91 @@
     return Boolean(location && $('appointmentDate').value && slot);
   }
 
+  let submitInFlight = false;
+
+  function buildClientFallbackReceiptHtml(reqNo, payload = {}) {
+    const fullNameEn = getLabelText('applicantFullName') ||
+      [payload.firstName, payload.middleName, payload.lastName].filter(Boolean).join(' ');
+    const fullNameNp = getLabelText('applicantFullNameLoc') ||
+      [payload.firstNameLoc, payload.middleNameLoc, payload.lastNameLoc].filter(Boolean).join(' ');
+    const apLoc = getEnglishOptionText('appointmentLocation') || payload.appointmentLocation || '';
+    const apDateBs = payload.appointmentDate || getLabelText('appointmentDateBs') || '';
+    const apSlot = payload.appointmentTimeSlot || getLabelText('appointmentTimeSlot') || '';
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>NID Pre-Enrollment Receipt - ${escapeHtml(reqNo || '')}</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 24px; color: #0f172a; }
+    .sheet { max-width: 780px; margin: 0 auto; border: 1px solid #cbd5e1; border-radius: 10px; padding: 24px; }
+    h1 { margin: 0 0 6px; font-size: 20px; color: #0f766e; }
+    .sub { margin: 0 0 18px; color: #475569; font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th, td { border: 1px solid #e2e8f0; padding: 9px 12px; text-align: left; }
+    th { width: 34%; background: #f8fafc; color: #334155; }
+  </style>
+</head>
+<body>
+  <div class="sheet">
+    <h1>National ID Pre-Enrollment Receipt</h1>
+    <p class="sub">Reference Number: <strong>${escapeHtml(reqNo || '—')}</strong></p>
+    <table>
+      <tr><th>Full Name (English)</th><td>${escapeHtml(fullNameEn || '—')}</td></tr>
+      <tr><th>पूरा नाम (नेपाली)</th><td>${escapeHtml(fullNameNp || '—')}</td></tr>
+      <tr><th>Citizenship No.</th><td>${escapeHtml(payload.ccNumberLoc || getLabelText('ccNumberLoc') || '—')}</td></tr>
+      <tr><th>Date of Birth (BS)</th><td>${escapeHtml(payload.dobLoc || getLabelText('dobLoc') || '—')}</td></tr>
+      <tr><th>Appointment Location</th><td>${escapeHtml(apLoc || '—')}</td></tr>
+      <tr><th>Appointment Date (BS)</th><td>${escapeHtml(apDateBs || '—')}</td></tr>
+      <tr><th>Time Slot</th><td>${escapeHtml(apSlot || '—')}</td></tr>
+    </table>
+  </div>
+</body>
+</html>`;
+  }
+
   async function handleSubmit(referenceRetryUsed = false) {
+    if (submitInFlight) return;
     if ($('declarationCheck')) $('declarationCheck').checked = true;
 
-    if (!validateStep(currentStep)) return;
+    for (const stepIdx of [0, 1, 2]) {
+      if (!previewMode && currentStep !== stepIdx) continue;
+      // When already in previewMode, ensure Step 1-3 age & required rules still hold if user went back earlier
+      if (stepIdx === 0) {
+        const effectiveDob = getEffectiveApplicantAdDob();
+        const age = effectiveDob ? getAgeFromAdDate(effectiveDob) : null;
+        if (age !== null && age < 16) {
+          goToStep(0);
+          validateStep(0);
+          return;
+        }
+        if (!updateCitizenshipIssueAgeValidation({ announce: true })) {
+          goToStep(0);
+          validateStep(0);
+          return;
+        }
+      }
+    }
+
+    if (!previewMode && !validateStep(currentStep)) return;
     if (!hasAppointmentSelection()) {
       $('validationBannerText').textContent =
-        'Select an appointment slot from the footer appointment control before submitting.';
+        'Select an appointment slot from the top location control before submitting.';
       $('validationBanner').classList.remove('hidden');
       showToast('Choose an appointment slot before submitting.');
       return;
     }
 
     const submitBtn = $('submitBtn');
-    const prevText = submitBtn.textContent;
+    const prevHtml = submitBtn.innerHTML;
+    submitInFlight = true;
     submitBtn.disabled = true;
     submitBtn.textContent = 'Submitting to Portal...';
 
     try {
       const payload = collectSubmissionPayload();
       let data;
-      let retriedWithNewReference = referenceRetryUsed;
+      let retriedWithNewReference = referenceRetryUsed === true;
 
       while (true) {
         const resp = await apiFetch('/api/submit', {
@@ -2587,9 +3067,18 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
-        data = await resp.json();
+        const rawText = await resp.text();
+        try {
+          data = rawText ? JSON.parse(rawText) : {};
+        } catch {
+          data = {
+            ok: false,
+            error: `Server returned an unexpected response (HTTP ${resp.status}). Please try again.`
+          };
+        }
 
         if (resp.status === 401) {
+          submitInFlight = false;
           triggerAutoOtpOnExpiry(
             data.error || 'Session expired — OTP is being sent automatically before submission.',
             () => handleSubmit(retriedWithNewReference)
@@ -2604,6 +3093,7 @@
           const referenceResult = await requestNewEnrollmentReference();
 
           if (referenceResult.status === 401) {
+            submitInFlight = false;
             triggerAutoOtpOnExpiry(
               referenceResult.data.error || 'Session expired — verify OTP to request a fresh reference.',
               () => handleSubmit(retriedWithNewReference)
@@ -2646,20 +3136,40 @@
         updateWorkspaceTopbarSize();
       }
 
-      lastReceiptHtml = data.receiptHtml || '';
+      lastSubmittedPreVoterPayload = {
+        requestNumber: reqNo,
+        applicantNameEn: getLabelText('applicantFullName') ||
+          [payload.firstName, payload.middleName, payload.lastName].filter(Boolean).join(' '),
+        applicantNameNp: getLabelText('applicantFullNameLoc') ||
+          [payload.firstNameLoc, payload.middleNameLoc, payload.lastNameLoc].filter(Boolean).join(' '),
+        dob: payload.dob || getLabelText('dob'),
+        dobLoc: payload.dobLoc || getLabelText('dobLoc'),
+        mobilePhone: payload.mobilePhone || getLabelText('mobilePhone'),
+        citizenshipNo: payload.ccNumberLoc || getLabelText('ccNumberLoc'),
+        formData: payload
+      };
+
+      lastReceiptHtml = (data.receiptHtml && String(data.receiptHtml).trim())
+        ? data.receiptHtml
+        : buildClientFallbackReceiptHtml(reqNo, payload);
       lastReceiptFilename = `NID-Receipt-${reqNo || 'enrollment'}.html`;
 
-      const databaseSaved = await upsertStudioRecord('submitted', {
-        receiptData: data.receiptData || null,
-        receiptHtml: lastReceiptHtml
-      });
+      let databaseSaved = false;
+      try {
+        databaseSaved = Boolean(await upsertStudioRecord('submitted', {
+          receiptData: data.receiptData || null,
+          receiptHtml: lastReceiptHtml
+        }));
+      } catch {
+        databaseSaved = false;
+      }
       if (databaseSaved) {
         localStorage.removeItem(STORAGE_KEY);
         editingContext = null;
         persistEditingContext();
         formStarted = false;
       } else {
-        showToast('Submitted successfully, but the database did not confirm the record save. Keep this page open and check the database connection.');
+        showToast('Submitted successfully, but the database did not confirm the record save. Keep this receipt safely.');
       }
 
       openReceiptPrintModal(lastReceiptHtml, reqNo);
@@ -2667,8 +3177,9 @@
     } catch (err) {
       showToast(`Submission network error: ${err.message}`);
     } finally {
+      submitInFlight = false;
       submitBtn.disabled = false;
-      submitBtn.textContent = prevText;
+      submitBtn.innerHTML = prevHtml;
     }
   }
 
@@ -2810,6 +3321,17 @@
     $('othersLocationNotice').classList.add('hidden');
     $('selectedSlotSummary').classList.add('hidden');
     $('dashboard_show_hide').classList.add('hidden');
+    if ($('popupSlotsMeta')) {
+      $('popupSlotsMeta').textContent = 'Select location & date and click Search Slots.';
+    }
+    if ($('popupSlotsTableBody')) {
+      $('popupSlotsTableBody').innerHTML = `
+        <tr>
+          <td colspan="4" style="text-align:center; padding:14px; color:#64748b;">
+            Click <strong>Search Slots</strong> to load live biometric slots for the selected date.
+          </td>
+        </tr>`;
+    }
     if ($('declarationCheck')) $('declarationCheck').checked = true;
 
     ['perm', 'temp', 'father', 'mother', 'spouse', 'guardian'].forEach((prefix) => {
@@ -2838,111 +3360,6 @@
     maxVisitedStep = 0;
     goToStep(0);
     if (showMessage) showToast('Form cleared.');
-  }
-
-  function fillDummyData() {
-    const values = {
-      firstName: 'SUJAL',
-      middleName: 'KUMAR',
-      lastName: 'MEHTA',
-      firstNameLoc: 'सुजल',
-      middleNameLoc: 'कुमार',
-      lastNameLoc: 'मेहता',
-      dobLoc: '२०५७-०८-१५',
-      birthDistrictPlace: '35',
-      ccType: '1',
-      ccNumberLoc: '२७-०१-७६-०४५१२',
-      ccIssuingDistrict: '35',
-      ccIssuingDateLoc: '२०७६-०४-२२',
-      gender: 'M',
-      maritalStatus: '2',
-      fatherStatus: '1',
-
-      mobilePhone: '9841234567',
-      secondaryPhone: '9801122334',
-      permWardLoc: '10',
-      permVillageTol: 'NEW BANESHWOR',
-      permVillageTolLoc: 'नयाँ बानेश्वर',
-
-      fatherFirstName: 'RAMESH',
-      fatherMiddleName: 'PRASAD',
-      fatherLastName: 'MEHTA',
-      fatherFirstNameLoc: 'रमेश',
-      fatherMiddleNameLoc: 'प्रसाद',
-      fatherLastNameLoc: 'मेहता',
-
-      motherFirstName: 'SITA',
-      motherMiddleName: 'DEVI',
-      motherLastName: 'MEHTA',
-      motherFirstNameLoc: 'सिता',
-      motherMiddleNameLoc: 'देवी',
-      motherLastNameLoc: 'मेहता',
-
-      grandFatherFirstName: 'HARI',
-      grandFatherMiddleName: 'NARAYAN',
-      grandFatherLastName: 'MEHTA',
-      grandFatherFirstNameLoc: 'हरि',
-      grandFatherMiddleNameLoc: 'नारायण',
-      grandFatherLastNameLoc: 'मेहता',
-
-      grandMotherFirstName: 'GITA',
-      grandMotherMiddleName: 'MAYA',
-      grandMotherLastName: 'MEHTA',
-      grandMotherFirstNameLoc: 'गिता',
-      grandMotherMiddleNameLoc: 'माया',
-      grandMotherLastNameLoc: 'मेहता'
-    };
-
-    Object.entries(values).forEach(([id, val]) => {
-      const el = $(id);
-      if (el) el.value = val;
-    });
-
-    // Convert BS DOB -> AD (YYYY-MM-DD) & sync picker
-    const convertedAd = NU.bsToAd($('dobLoc').value);
-    if (convertedAd) {
-      $('dob').value = convertedAd;
-      if ($('dobPicker')) $('dobPicker').value = convertedAd;
-    }
-
-    // Populate Applicant Permanent Address (keep Temporary & Family addresses unticked & hidden)
-    $('permState').value = '3';
-    updateDistrictOptions('perm', '3', '35');
-    updateMunOptions('perm', '35', '382');
-    $('permWardLoc').value = '10';
-    $('permVillageTol').value = 'NEW BANESHWOR';
-    $('permVillageTolLoc').value = 'नयाँ बानेश्वर';
-
-    $('tempAddressCopy').checked = false;
-    $('fatherAddressCopy').checked = false;
-    $('motherAddressCopy').checked = false;
-    $('spouseAddressCopy').checked = false;
-
-    // Appointment details (default Sunsari 114000A; clear stale slot so choosing/verifying searches live slots)
-    const apDateVal = getDefaultWorkingDate();
-    $('appointmentLocation').value = normalizeAppointmentLocation(uiPrefs.defaultAppointmentLocation);
-    syncAppointmentDateFromAd(apDateVal);
-    $('appointmentTimeSlot').value = '';
-    $('othersLocationNotice').classList.add('hidden');
-    $('selectedSlotSummary').classList.add('hidden');
-    $('dashboard_show_hide').classList.add('hidden');
-    if ($('declarationCheck')) $('declarationCheck').checked = true;
-
-    document.querySelectorAll('.is-invalid').forEach((el) => el.classList.remove('is-invalid'));
-    document.querySelectorAll('.field-error').forEach((el) => {
-      el.textContent = '';
-    });
-
-    syncBirthPlaceOther();
-    syncFatherVisibility();
-    syncGuardianVisibility();
-    syncCitizenshipRules();
-    updateAppointmentBsHint();
-    hydrateFullNameInputsFromHidden();
-    syncAllSearchSelects();
-
-    maxVisitedStep = tabs.length - 1;
-    showToast('Dummy data filled across all steps.');
   }
 
   function setOtpStatus(msg, type = '') {
@@ -3276,7 +3693,12 @@
     const indicator = $('workspaceSyncIndicator');
     const label = $('workspaceSyncLabel');
     if (indicator && label) {
-      label.textContent = state === 'pending' ? 'Syncing…' : state === 'error' ? 'Sync issue' : 'Synced';
+      label.textContent =
+        state === 'pending'
+          ? (message && message.includes('Resetting') ? 'Resetting…' : 'Syncing…')
+          : state === 'error'
+            ? 'Sync issue'
+            : (message && message.includes('Refreshed') ? message : 'Synced');
       indicator.classList.toggle('is-syncing', state === 'pending');
       indicator.classList.toggle('has-sync-error', state === 'error');
       indicator.title = detail || message;
@@ -3366,9 +3788,18 @@
       $('adminUnlockStatus').textContent = status.settingsUnlocked ? 'Unlocked' : 'Locked';
       $('adminControls').classList.toggle('hidden', !status.settingsUnlocked);
       $('adminUnlockForm').classList.toggle('hidden', Boolean(status.settingsUnlocked));
+      if (status.workspaceConfig) {
+        applyWorkspaceConfig(status.workspaceConfig, { persistLocal: true });
+      }
       await StudioStorageAdapter.syncFromDb();
+      startWorkspaceConfigLiveSync();
       updatePortalSessionSyncTime();
-      await checkPortalSessionAlive({ openDashboardIfAlive: false, preferDatabase: true });
+      await Promise.all([
+        checkPortalSessionAlive({ openDashboardIfAlive: false, preferDatabase: true }),
+        typeof loadPreVoterlistRecordsFromDb === 'function'
+          ? loadPreVoterlistRecordsFromDb({ silent: true })
+          : Promise.resolve(false)
+      ]);
       if (status.settingsUnlocked) await loadAdminDevices();
     }
 
@@ -3710,6 +4141,27 @@
     return persistence;
   }
 
+  function formatRelativeDaysLabel(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const targetStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const diffDays = Math.round((todayStart - targetStart) / 86400000);
+    if (diffDays <= 0) return 'Today';
+    if (diffDays === 1) return '1 day ago';
+    return `${diffDays} days ago`;
+  }
+
+  function formatDateWithDaysAgoCell(iso) {
+    if (!iso) return '—';
+    const main = formatRecordDateOnly(iso);
+    if (main === '—') return '—';
+    const rel = formatRelativeDaysLabel(iso);
+    return `<div class="table-primary-value">${escapeHtml(main)}</div>${rel ? `<div class="table-secondary-value date-ago-sub">${escapeHtml(rel)}</div>` : ''}`;
+  }
+
   function formatRecordDate(iso) {
     if (!iso) return '-';
     try {
@@ -3737,9 +4189,9 @@
   }
 
   function applyDashboardStatsVisibility() {
-    const grid = $('dashStatsGrid');
-    if (!grid) return;
-    grid.classList.toggle('hidden', !uiPrefs.showStats);
+    const show = Boolean(uiPrefs.showStats);
+    if ($('dashStatsGrid')) $('dashStatsGrid').classList.toggle('hidden', !show);
+    if ($('pvStatsGrid')) $('pvStatsGrid').classList.toggle('hidden', !show);
   }
 
   function toggleDashboardStats() {
@@ -3749,7 +4201,7 @@
     StudioStorageAdapter.syncUiPrefsToDb(uiPrefs).then((saved) => {
       if (!saved) showToast('Counts updated locally; database preference sync failed.');
     });
-    showToast(uiPrefs.showStats ? 'Dashboard counts shown (Ctrl+H)' : 'Dashboard counts hidden (Ctrl+H)');
+    showToast(uiPrefs.showStats ? 'Summary counts shown (Ctrl+H)' : 'Summary counts hidden (Ctrl+H)');
   }
 
   function renderTableColumnSettings() {
@@ -3793,6 +4245,63 @@
     });
   }
 
+  async function persistAdminActionButtons(nextButtons) {
+    const prevButtons = normalizeActionButtons(uiPrefs.actionButtons);
+    uiPrefs.actionButtons = normalizeActionButtons(nextButtons);
+    StudioStorageAdapter.saveUiPrefs(uiPrefs);
+    renderAdminActionButtonSettings();
+    renderDashboard();
+    renderPreVoterlist();
+    const saveStatus = $('settingsSaveStatus');
+    if (saveStatus) saveStatus.textContent = 'Saving & syncing across all PCs…';
+    const result = await StudioStorageAdapter.syncUiPrefsToDb(uiPrefs, { includeAdminConfig: true });
+    if (result && result.adminLockRequired) {
+      uiPrefs.actionButtons = prevButtons;
+      StudioStorageAdapter.saveUiPrefs(uiPrefs);
+      renderAdminActionButtonSettings();
+      renderDashboard();
+      renderPreVoterlist();
+      if (saveStatus) saveStatus.textContent = 'Administrator lock expired — unlock again to update all PCs';
+      showToast(result.error || 'Unlock administrator controls again to save button settings for all PCs.');
+      return;
+    }
+    const saved = Boolean(result === true);
+    if (saveStatus) saveStatus.textContent = saved ? 'Saved & synced to all logged-in PCs' : 'Saved locally · database unavailable';
+    if (!saved) showToast('Button visibility NOT saved to database; check server/DB connection.');
+  }
+
+  function renderAdminActionButtonSettings() {
+    const actionPrefs = normalizeActionButtons(uiPrefs.actionButtons);
+    const groups = [
+      ['adminRecordsButtonSettings', 'records', RECORD_ACTION_BUTTONS],
+      ['adminPreVoterButtonSettings', 'prevoterlist', PREVOTER_ACTION_BUTTONS]
+    ];
+    groups.forEach(([containerId, groupKey, defs]) => {
+      const container = $(containerId);
+      if (!container) return;
+      container.innerHTML = '';
+      defs.forEach(({ key, label: btnLabel }) => {
+        const label = document.createElement('label');
+        label.className = 'settings-column-option';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = Boolean(actionPrefs[groupKey][key]);
+        checkbox.addEventListener('change', () => {
+          const updated = normalizeActionButtons(uiPrefs.actionButtons);
+          updated[groupKey][key] = checkbox.checked;
+          void persistAdminActionButtons(updated);
+        });
+        const text = document.createElement('span');
+        text.textContent = btnLabel;
+        const indicator = document.createElement('span');
+        indicator.className = 'settings-column-check';
+        indicator.setAttribute('aria-hidden', 'true');
+        label.append(checkbox, text, indicator);
+        container.appendChild(label);
+      });
+    });
+  }
+
   function renderDefaultAppointmentLocation() {
     const defaultLocation = normalizeAppointmentLocation(uiPrefs.defaultAppointmentLocation);
     [
@@ -3818,9 +4327,41 @@
     const bsInput = $('footerAppointmentDateBs');
     const calendarPopup = $('footerAppointmentBsCalendar');
     const bsPreview = $('footerAppointmentBsDate');
+    const locInput = $('footerAppointmentLocation');
+    const popupNotice = $('popupOthersLocationNotice');
+    const popupSlotsPanel = $('popupSlotsPanel');
     const updateBsPreview = () => {
       const bsDate = dateInput.value ? NU.adToBs(dateInput.value) : '';
-      bsPreview.textContent = bsDate ? `Nepali date: ${NU.toDevanagariDigits(bsDate)} BS` : '';
+      bsPreview.textContent = bsDate
+        ? `BS ${NU.toDevanagariDigits(bsDate)} · AD ${dateInput.value}`
+        : '';
+    };
+    const updatePopupSelectionDisplay = () => {
+      const badge = $('popupCurrentSelectionBadge');
+      const box = $('popupSelectedSlotBox');
+      const officeLbl = $('popupSelectedOfficeLabel');
+      const timeLbl = $('popupSelectedTimeLabel');
+      const selectedLoc = DATA.appointmentLocations.find(([code]) => code === ($('appointmentLocation')?.value || locInput.value));
+      const locName = selectedLoc ? selectedLoc[1].split(/\s*\/\s*/)[0] : 'Office not selected';
+      const bsStr = $('appointmentDateBs')?.value?.trim() || bsInput.value?.trim() || '';
+      const adStr = $('appointmentDate')?.value?.trim() || dateInput.value?.trim() || '';
+      const slot = $('appointmentTimeSlot')?.value?.trim() || '';
+      if (badge) {
+        badge.textContent = slot
+          ? `${locName} · ${bsStr || adStr} · ${slot}`
+          : `${locName}${bsStr ? ` · ${bsStr}` : ''}`;
+      }
+      if (box && officeLbl && timeLbl) {
+        box.classList.toggle('hidden', !slot);
+        officeLbl.textContent = locName;
+        timeLbl.textContent = [bsStr ? `${bsStr} BS` : '', adStr, slot].filter(Boolean).join(' · ');
+      }
+    };
+    const updatePopupLocationState = () => {
+      const isOthers = locInput.value === '335000D';
+      if (popupNotice) popupNotice.classList.toggle('hidden', !isOthers);
+      if (popupSlotsPanel) popupSlotsPanel.classList.toggle('hidden', isOthers);
+      updatePopupSelectionDisplay();
     };
     const close = () => modal.classList.add('hidden');
     setupBsDatePicker({
@@ -3831,26 +4372,114 @@
       onDateSelected: updateBsPreview
     });
 
+    locInput.addEventListener('change', updatePopupLocationState);
+
+    modal.querySelectorAll('.popup-quick-date-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const offset = Number(btn.dataset.dayOffset || 0);
+        const dt = new Date();
+        dt.setDate(dt.getDate() + offset);
+        if (dt.getDay() === 6) dt.setDate(dt.getDate() + 1);
+        const ymd = formatDateAscii(dt);
+        dateInput.value = ymd;
+        bsInput.value = NU.toDevanagariDigits(NU.adToBs(ymd) || '');
+        updateBsPreview();
+        modal.querySelectorAll('.popup-quick-date-btn').forEach((b) => b.classList.toggle('is-active', b === btn));
+      });
+    });
+
     $('footerAppointmentBtn').addEventListener('click', () => {
-      $('footerAppointmentLocation').value = $('appointmentLocation').value ||
+      locInput.value = $('appointmentLocation').value ||
         normalizeAppointmentLocation(uiPrefs.defaultAppointmentLocation);
+      syncSearchSelect(locInput);
       dateInput.value = $('appointmentDate').value || '';
       bsInput.value = dateInput.value
         ? NU.toDevanagariDigits(NU.adToBs(dateInput.value) || '')
         : '';
       updateBsPreview();
+      updatePopupLocationState();
+      if ($('slotsMeta')?.textContent && $('popupSlotsMeta')) {
+        $('popupSlotsMeta').textContent = $('slotsMeta').textContent;
+      }
       modal.classList.remove('hidden');
-      $('footerAppointmentLocation').focus();
+      const focusEl = locInput._searchInput || locInput;
+      focusEl.focus();
     });
-    $('appointmentLocation').addEventListener('change', updateFooterAppointmentSummary);
-    $('appointmentDateBs').addEventListener('input', updateFooterAppointmentSummary);
+
+    const runPopupSearch = (autoAdvance = false) => {
+      const location = locInput.value;
+      if (!location) {
+        showToast('Choose an enrollment location first.');
+        (locInput._searchInput || locInput).focus();
+        return;
+      }
+      if (location === '335000D') {
+        $('appointmentLocation').value = location;
+        syncSearchSelect($('appointmentLocation'));
+        $('appointmentTimeSlot').value = 'Contact Nearest DAO/AAO';
+        updatePopupLocationState();
+        updateFooterAppointmentSummary();
+        if (previewMode) buildPreview();
+        return;
+      }
+      if (!dateInput.value) {
+        const defaultDate = new Date();
+        defaultDate.setDate(defaultDate.getDate() + 1);
+        if (defaultDate.getDay() === 6) defaultDate.setDate(defaultDate.getDate() + 1);
+        dateInput.value = formatDateAscii(defaultDate);
+        bsInput.value = NU.toDevanagariDigits(NU.adToBs(dateInput.value) || '');
+        updateBsPreview();
+      }
+      const appointmentChanged = location !== $('appointmentLocation').value ||
+        dateInput.value !== $('appointmentDate').value;
+      $('appointmentLocation').value = location;
+      syncSearchSelect($('appointmentLocation'));
+      syncAppointmentDateFromAd(dateInput.value);
+      if (appointmentChanged) {
+        $('appointmentTimeSlot').value = '';
+        $('selectedSlotSummary').classList.add('hidden');
+      }
+      updatePopupLocationState();
+      updateFooterAppointmentSummary();
+      const runner = autoAdvance ? triggerAppointmentAutoSearch : triggerAppointmentDateSearch;
+      if (typeof runner === 'function') {
+        const search = runner();
+        if (search) {
+          void search.then(() => {
+            if ($('appointmentDate').value && $('appointmentDate').value !== dateInput.value) {
+              dateInput.value = $('appointmentDate').value;
+              bsInput.value = $('appointmentDateBs')?.value || NU.toDevanagariDigits(NU.adToBs(dateInput.value) || '');
+              updateBsPreview();
+            }
+            updatePopupSelectionDisplay();
+            if (previewMode) buildPreview();
+          });
+        }
+      }
+    };
+
+    if ($('popupSearchSlotsBtn')) {
+      $('popupSearchSlotsBtn').addEventListener('click', () => runPopupSearch(false));
+    }
+    if ($('popupAutoSearchSlotsBtn')) {
+      $('popupAutoSearchSlotsBtn').addEventListener('click', () => runPopupSearch(true));
+    }
+
+    $('appointmentLocation').addEventListener('change', () => {
+      updateFooterAppointmentSummary();
+      updatePopupSelectionDisplay();
+    });
+    $('appointmentDateBs').addEventListener('input', () => {
+      updateFooterAppointmentSummary();
+      updatePopupSelectionDisplay();
+    });
     $('closeAppointmentPicker').addEventListener('click', close);
     $('cancelAppointmentPicker').addEventListener('click', close);
     modal.addEventListener('click', (event) => {
       if (event.target === modal) close();
     });
     $('saveAppointmentPicker').addEventListener('click', () => {
-      const location = $('footerAppointmentLocation').value;
+      const location = locInput.value;
       if (!location) {
         showToast('Choose an enrollment location first.');
         return;
@@ -3869,18 +4498,22 @@
         $('selectedSlotSummary').classList.add('hidden');
       }
       updateFooterAppointmentSummary();
+      updatePopupSelectionDisplay();
       close();
       if (formStarted) {
         if (location === '335000D') {
           $('appointmentTimeSlot').value = 'Contact Nearest DAO/AAO';
+          updateFooterAppointmentSummary();
           if (previewMode) buildPreview();
-        } else if (typeof triggerAppointmentDateSearch === 'function') {
+        } else if ((appointmentChanged || !$('appointmentTimeSlot').value) && typeof triggerAppointmentDateSearch === 'function') {
           const search = triggerAppointmentDateSearch();
           if (previewMode && search) {
             void search.then(() => {
               if (previewMode) buildPreview();
             });
           }
+        } else if (previewMode) {
+          buildPreview();
         }
       }
     });
@@ -3899,8 +4532,8 @@
       phone: escapeHtml(record.mobilePhone || '—'),
       secondaryPhone: escapeHtml(record.secondaryPhone || '—'),
       appointment: `<div class="table-primary-value">${escapeHtml(record.appointmentLocationLabel || 'Office not selected')}</div><div class="table-secondary-value">${escapeHtml([record.appointmentDateBs, record.appointmentTimeSlot].filter(Boolean).join(' · ') || 'No appointment selected')}</div>`,
-      created: escapeHtml(formatRecordDateOnly(getRecordCreatedAt(record))),
-      updated: escapeHtml(formatRecordDateOnly(record.updatedAt)),
+      created: formatDateWithDaysAgoCell(getRecordCreatedAt(record)),
+      updated: formatDateWithDaysAgoCell(record.updatedAt),
       activity: `<span class="activity-pill">${escapeHtml(record.status === 'submitted' ? 'Submitted' : 'Draft saved')}</span>`
     };
     return values[key] || '—';
@@ -4045,11 +4678,12 @@
   }
 
   function setWorkspaceTab(tab) {
-    currentWorkspaceTab = ['form', 'settings'].includes(tab) ? tab : 'records';
+    currentWorkspaceTab = ['form', 'prevoterlist', 'settings'].includes(tab) ? tab : 'records';
     const isRecords = currentWorkspaceTab === 'records';
+    const isPreVoter = currentWorkspaceTab === 'prevoterlist';
     const isSettings = currentWorkspaceTab === 'settings';
     const showForm = currentWorkspaceTab === 'form' && formStarted;
-    if (isRecords) setDashboardStatusFilter('draft');
+    if (isRecords) setDashboardStatusFilter('all');
     document.querySelectorAll('[data-workspace-tab]').forEach((button) => {
       const active = button.dataset.workspaceTab === currentWorkspaceTab;
       button.classList.toggle('active', active);
@@ -4057,12 +4691,13 @@
       else button.removeAttribute('aria-current');
     });
     $('dashboardView').classList.toggle('hidden', !isRecords);
+    if ($('preVoterlistView')) $('preVoterlistView').classList.toggle('hidden', !isPreVoter);
     $('settingsView').classList.toggle('hidden', !isSettings);
-    document.body.classList.toggle('is-records-view', isRecords);
+    document.body.classList.toggle('is-records-view', isRecords || isPreVoter);
     $('formStartChooser').classList.toggle('hidden', currentWorkspaceTab !== 'form' || showForm);
     $('regForm').classList.toggle('hidden', !showForm);
-    $('regForm').classList.toggle('is-scroll-form', showForm);
-    if (isRecords) $('validationBanner').classList.add('hidden');
+    $('regForm').classList.remove('is-scroll-form');
+    if (isRecords || isPreVoter) $('validationBanner').classList.add('hidden');
     document.querySelector('.stepper').classList.toggle('hidden', !showForm);
     $('formActionControls').classList.toggle('hidden', !showForm);
     if ($('navReferenceWrap')) {
@@ -4094,9 +4729,22 @@
     if (isRecords) {
       applyDashboardStatsVisibility();
       renderDashboard();
+      if (appAuthenticated) void checkWorkspaceConfigUpdates();
     }
-    if (isSettings) renderTableColumnSettings();
-    if (isSettings) renderDefaultAppointmentLocation();
+    if (isPreVoter) {
+      applyDashboardStatsVisibility();
+      renderPreVoterlist();
+      if (appAuthenticated) {
+        void checkWorkspaceConfigUpdates();
+        void loadPreVoterlistRecordsFromDb({ silent: true });
+      }
+    }
+    if (isSettings) {
+      renderTableColumnSettings();
+      renderAdminActionButtonSettings();
+      renderDefaultAppointmentLocation();
+      if (appAuthenticated) void checkWorkspaceConfigUpdates();
+    }
   }
 
   function setDashboardStatusFilter(filter) {
@@ -4107,21 +4755,77 @@
     renderDashboard();
   }
 
+  let resetIndicatorTimer = null;
+
   async function handleFormResetAndSync() {
+    const activeTab = currentWorkspaceTab || 'form';
     const indicator = $('workspaceSyncIndicator');
-    if (indicator) indicator.classList.add('is-syncing');
-    setRecordsSyncStatus('Resetting form and syncing database…', 'pending');
+    if (resetIndicatorTimer) {
+      clearTimeout(resetIndicatorTimer);
+      resetIndicatorTimer = null;
+    }
+    if (indicator) {
+      indicator.classList.remove('is-reset-flash');
+      indicator.classList.add('is-syncing');
+    }
+    setRecordsSyncStatus('Resetting & syncing…', 'pending');
     try {
       formStarted = false;
       editingContext = null;
       persistEditingContext();
       clearAllFormFields(false, false);
-      setWorkspaceTab(currentWorkspaceTab);
 
-      const synced = await StudioStorageAdapter.syncFromDb();
-      if (!synced) showToast('Database sync failed. Your saved local records remain available.');
-      setWorkspaceTab('form');
-      if (!formStarted && $('newEnrollmentBtn')) $('newEnrollmentBtn').focus();
+      if (activeTab === 'records') {
+        if ($('dashboardSearchInput')) $('dashboardSearchInput').value = '';
+        if ($('dashDateFilterBs')) $('dashDateFilterBs').value = '';
+        if ($('dashDateFilterClearBtn')) $('dashDateFilterClearBtn').classList.add('hidden');
+        dashDatePreset = '';
+        if ($('dashSortSelect')) $('dashSortSelect').value = 'newest';
+        setDashboardStatusFilter('all');
+      }
+      if (activeTab === 'prevoterlist') {
+        if ($('pvSearchInput')) $('pvSearchInput').value = '';
+        if ($('pvDateFilterBs')) $('pvDateFilterBs').value = '';
+        if ($('pvDateFilterClearBtn')) $('pvDateFilterClearBtn').classList.add('hidden');
+        pvDatePreset = '';
+        if ($('pvSortSelect')) $('pvSortSelect').value = 'recent';
+        setPreVoterStatusFilter('all');
+      }
+
+      setWorkspaceTab(activeTab);
+
+      const [synced] = await Promise.all([
+        StudioStorageAdapter.syncFromDb(),
+        typeof checkPortalSessionAlive === 'function'
+          ? checkPortalSessionAlive({ openDashboardIfAlive: false, preferDatabase: true }).catch(() => false)
+          : Promise.resolve(false),
+        loadPreVoterlistRecordsFromDb({ silent: true }).catch(() => false),
+      ]);
+      setWorkspaceTab(activeTab);
+
+      if (!synced) {
+        showToast('Database sync failed. Your saved local records remain available.');
+      } else {
+        setRecordsSyncStatus('Refreshed · Synced', 'success');
+        if (!indicator) showToast('Form refreshed · Synced');
+      }
+
+      if (indicator) {
+        indicator.classList.remove('is-syncing');
+        void indicator.offsetWidth;
+        indicator.classList.add('is-reset-flash');
+        resetIndicatorTimer = setTimeout(() => {
+          indicator.classList.remove('is-reset-flash');
+          if ($('workspaceSyncLabel') && !indicator.classList.contains('is-syncing') && !indicator.classList.contains('has-sync-error')) {
+            $('workspaceSyncLabel').textContent = 'Synced';
+          }
+          resetIndicatorTimer = null;
+        }, 1800);
+      }
+
+      if (activeTab === 'form' && !formStarted && $('newEnrollmentBtn')) {
+        $('newEnrollmentBtn').focus();
+      }
     } finally {
       if (indicator) indicator.classList.remove('is-syncing');
     }
@@ -4190,11 +4894,18 @@
     setWorkspaceTab('form');
   }
 
-  function printReceiptDirectly(html, { returnToDashboard = true } = {}) {
-    const cleanHtml = String(html || '<p style="padding:20px;">Receipt unavailable</p>').replace(
-      '</head>',
-      '<style>.nid-download-toolbar{display:none !important;}</style></head>'
-    );
+  let isDirectPrinting = false;
+
+  function printReceiptDirectly(html, { returnToDashboard = true, onAfterPrint = null } = {}) {
+    if (isDirectPrinting) return;
+    isDirectPrinting = true;
+    const rawHtml = String(html || '').trim() || buildClientFallbackReceiptHtml($('requestNumber')?.value || '');
+    const hideToolbarStyle = '<style>.nid-download-toolbar,.close_button,.print_button{display:none !important;}</style>';
+    // Prevent any embedded onload print call inside upstream HTML from triggering a duplicate print dialog
+    let sanitizedHtml = rawHtml.replace(/\sonload\s*=\s*(['"])[^'"]*print[^'"]*\1/gi, '');
+    const cleanHtml = /<\/head>/i.test(sanitizedHtml)
+      ? sanitizedHtml.replace(/<\/head>/i, `${hideToolbarStyle}</head>`)
+      : `${hideToolbarStyle}${sanitizedHtml}`;
 
     const oldFrame = document.getElementById('directPrintFrame');
     if (oldFrame) oldFrame.remove();
@@ -4202,119 +4913,603 @@
     const frame = document.createElement('iframe');
     frame.id = 'directPrintFrame';
     frame.style.position = 'fixed';
-    frame.style.right = '0';
-    frame.style.bottom = '0';
-    frame.style.width = '0';
-    frame.style.height = '0';
+    frame.style.left = '-12000px';
+    frame.style.top = '0';
+    frame.style.width = '860px';
+    frame.style.height = '1100px';
     frame.style.border = '0';
-    frame.style.opacity = '0';
+    frame.style.visibility = 'hidden';
     frame.style.pointerEvents = 'none';
 
+    let printStarted = false;
     let finished = false;
+    let safetyTimer = null;
+    let printCalledAt = 0;
+
+    const handleWindowFocus = () => {
+      if (printStarted && Date.now() - printCalledAt > 120) {
+        finishPrint();
+      }
+    };
+
     const finishPrint = () => {
       if (finished) return;
       finished = true;
+      isDirectPrinting = false;
+      if (safetyTimer) clearTimeout(safetyTimer);
+      window.removeEventListener('focus', handleWindowFocus);
       setTimeout(() => {
         if (frame.parentNode) frame.remove();
-      }, 400);
+      }, 600);
+      if (typeof onAfterPrint === 'function') {
+        setTimeout(() => {
+          try {
+            onAfterPrint();
+          } catch {
+            // ignore callback errors
+          }
+        }, 160);
+        return;
+      }
       if (returnToDashboard) {
         showDashboardView(true);
         showToast('Returned to Dashboard.');
       }
     };
 
-    frame.onload = () => {
+    const triggerPrintOnce = () => {
+      if (printStarted || finished) return;
+      printStarted = true;
       const win = frame.contentWindow;
       if (!win) {
+        isDirectPrinting = false;
+        if (!openReceiptInNewWindow(cleanHtml)) showToast('Unable to open printer dialog.');
         finishPrint();
         return;
       }
-      win.onafterprint = finishPrint;
+      try {
+        win.onafterprint = finishPrint;
+      } catch {
+        // Ignore cross-browser listener quirks
+      }
       setTimeout(() => {
+        printCalledAt = Date.now();
+        window.addEventListener('focus', handleWindowFocus, { once: true });
         try {
           win.focus();
           win.print();
-          window.addEventListener(
-            'focus',
-            () => {
-              setTimeout(finishPrint, 350);
-            },
-            { once: true }
-          );
+          if (Date.now() - printCalledAt > 250) {
+            setTimeout(finishPrint, 120);
+          } else {
+            safetyTimer = setTimeout(finishPrint, 45000);
+          }
         } catch {
+          isDirectPrinting = false;
+          openReceiptInNewWindow(cleanHtml);
           finishPrint();
         }
-      }, 60);
+      }, 80);
     };
 
-    document.body.appendChild(frame);
+    frame.addEventListener('load', triggerPrintOnce, { once: true });
     frame.srcdoc = cleanHtml;
+    document.body.appendChild(frame);
+    setTimeout(triggerPrintOnce, 900);
   }
 
-  function openReceiptPrintModal(html, reqNo = '') {
-    const frame = $('receiptPrintFrame');
-    const sub = $('receiptPrintSub');
-    const printBtn = $('receiptPrintModalBtn');
-    if (sub) sub.textContent = `Reference: ${reqNo || ($('requestNumber') && $('requestNumber').value) || '—'} · Ready to Print`;
+  function buildVoterlistPrintSectionHtml(rec = {}, qrSvg = '', { standalone = false } = {}) {
+    const nameEn = String(rec.applicantNameEn || [rec.firstName, rec.middleName, rec.lastName].filter(Boolean).join(' ') || '—').toUpperCase();
+    const nidOrRef = String(rec.requestNumber || rec.ninNumber || '—');
+    const dobAd = String(rec.dob || '—');
+    const dobBs = rec.dobLoc ? NU.toAsciiDigits(String(rec.dobLoc)) : '—';
+    const mobile = String(rec.mobilePhone || '—');
+    const wrapClass = standalone ? 'vl-standalone-sheet' : 'vl-page-break';
 
-    if (frame) {
-      // Hide extra sticky download bar when rendered inside the popup iframe
-      const cleanHtml = String(html || '<p style="padding:20px;">Receipt unavailable</p>').replace(
-        '</head>',
-        '<style>.nid-download-toolbar{display:none !important;}</style></head>'
-      );
-      frame.srcdoc = cleanHtml;
+    return `
+<style>
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+  .vl-page-break {
+    display: block !important;
+    page-break-before: always !important;
+    break-before: page !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    width: 100%;
+    padding: 20px 14px;
+    background: #ffffff !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: #0f2942;
+  }
+  .vl-standalone-sheet {
+    display: block;
+    width: 100%;
+    padding: 20px 14px;
+    background: #ffffff !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: #0f2942;
+  }
+  .vl-page-break *, .vl-page-break *::before, .vl-page-break *::after,
+  .vl-standalone-sheet *, .vl-standalone-sheet *::before, .vl-standalone-sheet *::after {
+    box-sizing: border-box;
+  }
+  .vl-card {
+    max-width: 820px;
+    margin: 0 auto;
+    padding: 24px 28px 20px;
+    background: #ffffff;
+    border: 1.5px solid #8fd3c8;
+    border-radius: 16px;
+  }
+  .vl-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 24px;
+  }
+  .vl-left {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .vl-eyebrow {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: #0f766e;
+    text-transform: uppercase;
+  }
+  .vl-name {
+    margin: 5px 0 14px;
+    font-size: 22px;
+    font-weight: 700;
+    color: #0f2942;
+    letter-spacing: 0.01em;
+    word-break: break-word;
+  }
+  .vl-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+  }
+  .vl-box {
+    padding: 9px 13px;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    background: #ffffff;
+  }
+  .vl-box-label {
+    display: block;
+    font-size: 10px;
+    font-weight: 650;
+    letter-spacing: 0.05em;
+    color: #64748b;
+    text-transform: uppercase;
+  }
+  .vl-box-val {
+    display: block;
+    margin-top: 3px;
+    font-size: 14px;
+    font-weight: 600;
+    color: #0f172a;
+    word-break: break-word;
+  }
+  .vl-qr-wrap {
+    flex: 0 0 226px;
+    width: 226px;
+    height: 226px;
+    padding: 10px;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 14px;
+    background: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .vl-qr-wrap svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .vl-divider {
+    height: 2px;
+    background: #0f766e;
+    margin: 18px 0 12px;
+  }
+  .vl-bullets {
+    margin: 0;
+    padding-left: 18px;
+    font-size: 11.5px;
+    line-height: 1.65;
+    color: #334155;
+  }
+  .vl-studio {
+    margin-top: 10px;
+    text-align: right;
+  }
+  .vl-studio-name {
+    font-size: 14px;
+    font-weight: 650;
+    color: #0f2942;
+    letter-spacing: 0.03em;
+  }
+  .vl-studio-phones {
+    margin-top: 4px;
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 12.5px;
+    font-weight: 550;
+    color: #1e293b;
+  }
+  .vl-phone-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  @media print {
+    html, body {
+      height: auto !important;
+      min-height: 0 !important;
+      max-height: none !important;
+      overflow: visible !important;
+      display: block !important;
+      position: static !important;
+      background: #ffffff !important;
+    }
+    .vl-page-break {
+      display: block !important;
+      visibility: visible !important;
+      opacity: 1 !important;
+      position: relative !important;
+      float: none !important;
+      clear: both !important;
+      page-break-before: always !important;
+      break-before: page !important;
+      page-break-inside: avoid !important;
+      break-inside: avoid !important;
+      padding: 6mm 4mm !important;
+      margin: 0 !important;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    .vl-page-break * {
+      visibility: visible !important;
+    }
+    .vl-standalone-sheet {
+      display: block !important;
+      visibility: visible !important;
+      padding: 6mm 4mm !important;
+      margin: 0 !important;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+  }
+</style>
+<div class="${wrapClass}">
+  <div class="vl-card">
+    <div class="vl-top">
+      <div class="vl-left">
+        <div class="vl-eyebrow">VOTERLIST FORM RECORD</div>
+        <div class="vl-name">${escapeHtml(nameEn)}</div>
+        <div class="vl-grid">
+          <div class="vl-box">
+            <span class="vl-box-label">NID FORM REFERENCE</span>
+            <span class="vl-box-val">${escapeHtml(nidOrRef)}</span>
+          </div>
+          <div class="vl-box">
+            <span class="vl-box-label">DATE OF BIRTH (AD)</span>
+            <span class="vl-box-val">${escapeHtml(dobAd)}</span>
+          </div>
+          <div class="vl-box">
+            <span class="vl-box-label">DATE OF BIRTH (BS)</span>
+            <span class="vl-box-val">${escapeHtml(dobBs)}</span>
+          </div>
+          <div class="vl-box">
+            <span class="vl-box-label">MOBILE NUMBER</span>
+            <span class="vl-box-val">${escapeHtml(mobile)}</span>
+          </div>
+        </div>
+      </div>
+      <div class="vl-qr-wrap">${qrSvg}</div>
+    </div>
+    <div class="vl-divider"></div>
+    <ul class="vl-bullets">
+      <li>राष्ट्रिय परिचयपत्र अनलाइन सक्रिय भएपछि त्यसको जानकारीको सन्देश तपाईंको फोनमा प्राप्त हुनेछ।</li>
+      <li>सन्देश प्राप्त भएपछि यहाँ दर्ता गरिएको विवरण अनलाइनमा हेर्न सक्नुहुनेछ।</li>
+      <li>तपाईंको निवेदनको स्थिति जाँच गर्न QR स्क्यान गर्नुहोस्। सबै अपडेट यहीं उपलब्ध हुनेछन्।</li>
+      <li>तपाईंसँग WhatsApp नम्बर भएमा दर्ता गरिएको PDF उक्त नम्बरमा पठाइनेछ।</li>
+      <li>भोट हाल्न जाँदा नागरिकता लिएर जानुपर्नेछ; यो कागज पसलमा तपाईंले दिनुभएको फारमको स्थिति जाँच गर्नका लागि हो।</li>
+    </ul>
+    <div class="vl-studio">
+      <div class="vl-studio-name">INTERNATIONAL DIGITAL PHOTO STUDIO</div>
+      <div class="vl-studio-phones">
+        <span class="vl-phone-item">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="#16a34a" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5.1-1.3A10 10 0 1 0 12 2zm5.5 14.1c-.2.6-1.3 1.2-1.8 1.2-.5.1-1.1.1-1.8-.1-.4-.1-1-.3-1.7-.7-3-1.3-4.9-4.3-5.1-4.5-.1-.2-1.2-1.6-1.2-3 0-1.4.7-2.1 1-2.4.2-.3.5-.4.7-.4h.5c.2 0 .4 0 .6.4.2.5.7 1.8.8 1.9.1.2.1.3 0 .5-.1.2-.2.3-.3.5l-.4.5c-.2.2-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.3 2.4 1.5.3.1.5.1.6-.1l.8-1c.2-.2.4-.2.6-.1l1.8.9c.3.1.4.2.5.3.1.2.1.7-.1 1.3z"/></svg>
+          <span>9804090881</span>
+        </span>
+        <span class="vl-phone-item">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#334155" stroke-width="2" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+          <span>9842101229</span>
+        </span>
+      </div>
+    </div>
+  </div>
+</div>`;
+  }
+
+  function buildStandaloneVoterlistPrintHtml(rec = {}, qrSvg = '') {
+    const titleName = escapeHtml(rec.applicantNameEn || rec.requestNumber || 'Voterlist Form Record');
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Voterlist Form Record - ${titleName}</title>
+</head>
+<body style="margin:0;background:#fff;">
+  ${buildVoterlistPrintSectionHtml(rec, qrSvg, { standalone: true })}
+</body>
+</html>`;
+  }
+
+  function mergeReceiptWithVoterlistHtml(receiptHtml, preVoterRec, qrSvg) {
+    const baseHtml = String(receiptHtml || '').trim() || buildClientFallbackReceiptHtml(preVoterRec.requestNumber || '');
+    const voterSection = buildVoterlistPrintSectionHtml(preVoterRec, qrSvg, { standalone: false });
+    const a4PrintOverride = `<style>
+@page { size: A4 portrait; margin: 10mm; }
+@media print {
+  html, body {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    display: block !important;
+    position: static !important;
+  }
+  .vl-page-break {
+    display: block !important;
+    visibility: visible !important;
+    position: relative !important;
+    float: none !important;
+    clear: both !important;
+    page-break-before: always !important;
+    break-before: page !important;
+  }
+  .vl-page-break * {
+    visibility: visible !important;
+  }
+}
+</style>`;
+    let merged = /<\/head>/i.test(baseHtml)
+      ? baseHtml.replace(/<\/head>/i, `${a4PrintOverride}\n</head>`)
+      : `${a4PrintOverride}\n${baseHtml}`;
+    if (/<\/body>/i.test(merged)) {
+      return merged.replace(/<\/body>/i, `${voterSection}\n${a4PrintOverride}\n</body>`);
+    }
+    return `${merged}\n${voterSection}\n${a4PrintOverride}`;
+  }
+
+  const PUBLIC_VOTER_ORIGIN = 'https://nidform.sujalmehta.com.np';
+
+  function getPreVoterPublicQrUrl(rec = {}) {
+    if (rec && rec.token) return `${PUBLIC_VOTER_ORIGIN}/v/${encodeURIComponent(rec.token)}`;
+    if (rec && rec.qrPath) {
+      const cleanPath = String(rec.qrPath).startsWith('/') ? String(rec.qrPath) : `/${String(rec.qrPath)}`;
+      return `${PUBLIC_VOTER_ORIGIN}${cleanPath}`;
+    }
+    const raw = String((rec && rec.qrUrl) || '').trim();
+    if (!raw) return '#';
+    return raw
+      .replace(/^http:\/\/localhost(?::\d+)?/i, PUBLIC_VOTER_ORIGIN)
+      .replace(/^http:\/\/nidform\.sujalmehta\.com\.np/i, PUBLIC_VOTER_ORIGIN);
+  }
+
+  function formatNinDigits(raw) {
+    const digits = String(raw || '').replace(/\D/g, '').slice(0, 10);
+    if (!digits) return '';
+    return digits.replace(/(\d{3})(?=\d)/g, '$1-');
+  }
+
+  function buildPreVoterPayloadFromRecord(rec) {
+    const fd = rec && rec.formData && typeof rec.formData === 'object' ? rec.formData : {};
+    return {
+      requestNumber: (rec && rec.requestNumber) || fd._requestNumber || fd.requestNumber || '',
+      applicantNameEn: (rec && rec.applicantNameEn) || formName(fd, '') || '',
+      applicantNameNp: (rec && rec.applicantNameNp) || formName(fd, '', 'np') || '',
+      dob: (rec && rec.dob) || fd.dob || ((rec && rec.dobLoc) ? NU.bsToAd(NU.toAsciiDigits(rec.dobLoc)) : '') || '',
+      dobLoc: (rec && rec.dobLoc) || fd.dobLoc || '',
+      mobilePhone: (rec && rec.mobilePhone) || fd.mobilePhone || '',
+      citizenshipNo: (rec && rec.citizenshipNo) || fd.ccNumberLoc || '',
+      formData: fd
+    };
+  }
+
+  async function savePreVoterRecordPayload(payload) {
+    const resp = await apiFetch('/api/prevoterlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const rawText = await resp.text();
+    let resData = {};
+    try {
+      resData = rawText ? JSON.parse(rawText) : {};
+    } catch {
+      resData = {};
+    }
+    if (!resp.ok || !resData.ok) {
+      const serverHint = resp.status === 404
+        ? ' (/api/prevoterlist route not found — restart server if running locally)'
+        : '';
+      throw new Error((resData.error || `Could not save to prevoterlist (HTTP ${resp.status}).`) + serverHint);
+    }
+    if (resData.record) {
+      upsertPreVoterCacheItem({ ...resData.record, qrSvg: resData.qrSvg || '' });
+      renderPreVoterlist();
+    }
+    const resolvedRecord = resData.record || payload;
+    return {
+      resData,
+      record: resolvedRecord,
+      qrUrl: getPreVoterPublicQrUrl(resData.record || resData),
+      voterlistPrintHtml: buildStandaloneVoterlistPrintHtml(resolvedRecord, resData.qrSvg || '')
+    };
+  }
+
+  let receiptModalReturnToDashboard = true;
+
+  function openReceiptPrintModal(html, reqNo = '', { returnToDashboard = true } = {}) {
+    receiptModalReturnToDashboard = Boolean(returnToDashboard);
+    lastReceiptHtml = (html && String(html).trim())
+      ? html
+      : lastReceiptHtml || buildClientFallbackReceiptHtml(reqNo);
+    const sub = $('receiptPrintSub');
+    const msgText = $('receiptMessageText');
+    const errBox = $('receiptModalError');
+    const voterCheck = $('optRegisterVoterlist');
+    const smartCardCheck = $('optRegisterNidSmartCard');
+    const printBtn = $('receiptPrintModalBtn');
+    const resolvedRef = reqNo || (lastSubmittedPreVoterPayload && lastSubmittedPreVoterPayload.requestNumber) || ($('requestNumber') && $('requestNumber').value) || '—';
+    const alreadyInPreVoter = preVoterRecordsCache.some((r) => r && String(r.requestNumber || '').trim() === String(resolvedRef).trim());
+
+    if (errBox) {
+      errBox.textContent = '';
+      errBox.classList.add('hidden');
+    }
+    if (sub) {
+      sub.textContent = alreadyInPreVoter
+        ? `Reference: ${resolvedRef} · Already in Pre-Voterlist ✓`
+        : `Reference: ${resolvedRef} · Ready to Print`;
+    }
+    if (msgText) {
+      msgText.innerHTML = alreadyInPreVoter
+        ? 'Tick <strong>Register Voterlist</strong> to also print the <strong>Voterlist Form Record</strong> paper (Page 2) with dynamic QR, or press <strong>Enter</strong> / click <strong>Print</strong> for NID receipt only.'
+        : 'Tick <strong>Register Voterlist</strong> to save to Pre-Voterlist DB &amp; print both the NID receipt (Page 1) and Voterlist QR slip (Page 2), or press <strong>Enter</strong> / click <strong>Print</strong> for NID only.';
+    }
+    if (voterCheck) voterCheck.checked = false;
+    if (smartCardCheck) {
+      smartCardCheck.checked = false;
+      smartCardCheck.disabled = true;
+      smartCardCheck.setAttribute('aria-disabled', 'true');
     }
 
     openModal('receiptPrintModal');
-    setTimeout(() => {
+    const focusPrint = () => {
       if (printBtn) printBtn.focus();
-    }, 50);
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(focusPrint);
+    setTimeout(focusPrint, 50);
   }
 
   function setupReceiptPrintModal() {
+    const modal = $('receiptPrintModal');
     const printBtn = $('receiptPrintModalBtn');
     const closeBtn = $('receiptCloseModalBtn');
     const topCloseBtn = $('receiptCloseTopBtn');
-    const frame = $('receiptPrintFrame');
+    const voterCheck = $('optRegisterVoterlist');
+    const errBox = $('receiptModalError');
+    let receiptModalBusy = false;
 
     function closeReceiptModal() {
       closeModal('receiptPrintModal');
-      showDashboardView(true);
+      if (receiptModalReturnToDashboard) showDashboardView(true);
     }
 
     if (closeBtn) closeBtn.addEventListener('click', closeReceiptModal);
     if (topCloseBtn) topCloseBtn.addEventListener('click', closeReceiptModal);
+    if (voterCheck && errBox) {
+      voterCheck.addEventListener('change', () => {
+        errBox.textContent = '';
+        errBox.classList.add('hidden');
+      });
+    }
 
-    if (printBtn && frame) {
-      printBtn.addEventListener('click', () => {
-        const win = frame.contentWindow;
-        if (!win) return;
+    if (printBtn) {
+      printBtn.addEventListener('click', async () => {
+        if (receiptModalBusy) return;
+        const registerVoterlist = Boolean(voterCheck && voterCheck.checked);
+        let voterlistPrintHtml = '';
 
-        let returned = false;
-        const finishAfterPrint = () => {
-          if (returned) return;
-          returned = true;
-          closeModal('receiptPrintModal');
-          showDashboardView(true);
-          showToast('Receipt printed — returned to Dashboard.');
-        };
+        if (errBox) {
+          errBox.textContent = '';
+          errBox.classList.add('hidden');
+        }
 
-        win.onafterprint = finishAfterPrint;
-        window.addEventListener(
-          'focus',
-          () => {
-            setTimeout(() => {
-              if (!returned && !$('receiptPrintModal').classList.contains('hidden')) {
-                finishAfterPrint();
-              }
-            }, 350);
-          },
-          { once: true }
-        );
+        if (registerVoterlist) {
+          receiptModalBusy = true;
+          const prevLabel = printBtn.innerHTML;
+          printBtn.disabled = true;
+          printBtn.textContent = 'Saving Voterlist...';
+          try {
+            const fallbackReqNo = $('requestNumber')?.value || '';
+            const payload = (lastSubmittedPreVoterPayload && lastSubmittedPreVoterPayload.requestNumber)
+              ? lastSubmittedPreVoterPayload
+              : {
+                  requestNumber: fallbackReqNo,
+                  applicantNameEn: getLabelText('applicantFullName'),
+                  applicantNameNp: getLabelText('applicantFullNameLoc'),
+                  dob: getLabelText('dob'),
+                  dobLoc: getLabelText('dobLoc'),
+                  mobilePhone: getLabelText('mobilePhone'),
+                  citizenshipNo: getLabelText('ccNumberLoc')
+                };
+            const savedResult = await savePreVoterRecordPayload(payload);
+            voterlistPrintHtml = savedResult.voterlistPrintHtml;
+            showToast(`Saved to Pre-Voterlist · Dynamic QR ready (${savedResult.qrUrl})`);
+          } catch (err) {
+            const msg = `Pre-Voterlist save failed: ${err.message}`;
+            if (errBox) {
+              errBox.textContent = `${msg}. Please fix or retry, or untick "Register Voterlist" to print NID receipt only.`;
+              errBox.classList.remove('hidden');
+            }
+            showToast(msg);
+            return;
+          } finally {
+            receiptModalBusy = false;
+            printBtn.disabled = false;
+            printBtn.innerHTML = prevLabel;
+          }
+        }
 
-        win.focus();
-        win.print();
+        closeModal('receiptPrintModal');
+        if (!lastReceiptHtml) {
+          if (voterlistPrintHtml) {
+            printReceiptDirectly(voterlistPrintHtml, { returnToDashboard: receiptModalReturnToDashboard });
+          } else {
+            showToast('Receipt HTML was unavailable for printing.');
+            if (receiptModalReturnToDashboard) showDashboardView(true);
+          }
+          return;
+        }
+        if (voterlistPrintHtml) {
+          printReceiptDirectly(lastReceiptHtml, {
+            returnToDashboard: false,
+            onAfterPrint: () => {
+              showToast('Opening Voterlist Form Record print dialog...');
+              printReceiptDirectly(voterlistPrintHtml, { returnToDashboard: receiptModalReturnToDashboard });
+            }
+          });
+        } else {
+          printReceiptDirectly(lastReceiptHtml, { returnToDashboard: receiptModalReturnToDashboard });
+        }
+      });
+    }
+
+    if (modal) {
+      document.addEventListener('keydown', (e) => {
+        if (modal.classList.contains('hidden')) return;
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          closeReceiptModal();
+          return;
+        }
+        if (e.key === 'Enter' && printBtn && !printBtn.disabled && !receiptModalBusy) {
+          const active = document.activeElement;
+          if (active === closeBtn || active === topCloseBtn) return;
+          e.preventDefault();
+          printBtn.click();
+        }
       });
     }
   }
@@ -4327,13 +5522,68 @@
     return iso ? NU.adToBs(iso) || iso : '';
   }
 
+  let dashDatePreset = '';
+  let pvDatePreset = '';
+
+  function recordMatchesNepaliDateFilter(rec, preset, rawFilterText = '') {
+    const todayDt = new Date();
+    const todayYmd = formatDateAscii(todayDt);
+    const todayBs = NU.adToBs(todayYmd) || '';
+    const yesterdayDt = new Date(todayDt);
+    yesterdayDt.setDate(yesterdayDt.getDate() - 1);
+    const yesterdayYmd = formatDateAscii(yesterdayDt);
+    const yesterdayBs = NU.adToBs(yesterdayYmd) || '';
+
+    const createdIso = getRecordCreatedAt(rec);
+    const adCandidates = [
+      createdIso ? String(createdIso).slice(0, 10) : '',
+      rec.submittedAt ? String(rec.submittedAt).slice(0, 10) : '',
+      rec.updatedAt ? String(rec.updatedAt).slice(0, 10) : '',
+    ].filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
+
+    const bsCandidates = [
+      ...adCandidates.map((ymd) => NU.adToBs(ymd) || ''),
+      NU.toAsciiDigits(rec.updatedBsDate || ''),
+      NU.toAsciiDigits(rec.appointmentDateBs || ''),
+    ].filter(Boolean);
+
+    if (preset === 'today') {
+      return adCandidates.includes(todayYmd) || (todayBs && bsCandidates.includes(todayBs));
+    }
+    if (preset === 'yesterday') {
+      return adCandidates.includes(yesterdayYmd) || (yesterdayBs && bsCandidates.includes(yesterdayBs));
+    }
+    if (preset === 'week') {
+      const sundayDt = new Date(todayDt.getFullYear(), todayDt.getMonth(), todayDt.getDate() - todayDt.getDay());
+      const saturdayDt = new Date(sundayDt);
+      saturdayDt.setDate(sundayDt.getDate() + 6);
+      const startYmd = formatDateAscii(sundayDt);
+      const endYmd = formatDateAscii(saturdayDt);
+      return adCandidates.some((ymd) => ymd >= startYmd && ymd <= endYmd);
+    }
+    if (preset === 'month') {
+      const monthPrefix = todayBs ? todayBs.slice(0, 7) : todayYmd.slice(0, 7);
+      return bsCandidates.some((bs) => bs.startsWith(monthPrefix));
+    }
+
+    const ascii = NU.toAsciiDigits(rawFilterText || '').trim();
+    if (ascii.length >= 4) {
+      const allBs = [...bsCandidates, NU.toAsciiDigits(rec.dobLoc || '')];
+      return allBs.some((d) => d && d.includes(ascii));
+    }
+    return true;
+  }
+
   function renderDashboard() {
     const records = loadStudioRecords();
     const query = ($('dashboardSearchInput') ? $('dashboardSearchInput').value : '').trim().toLowerCase();
-    const dateFilterAscii = NU.toAsciiDigits($('dashDateFilterBs') ? $('dashDateFilterBs').value : '').trim();
-    const sortMode = $('dashSortSelect') ? $('dashSortSelect').value : 'recent';
+    const dateFilterRaw = $('dashDateFilterBs') ? $('dashDateFilterBs').value : '';
+    const sortMode = $('dashSortSelect') ? $('dashSortSelect').value : 'newest';
 
-    const filtered = records.filter((r) => {
+    let filtered = records.filter((r) => {
+      if (pendingUniversalPin && pendingUniversalPin.source === 'records') {
+        return String(r.id) === String(pendingUniversalPin.id);
+      }
       if (dashStatusFilter === 'draft' && r.status === 'submitted') return false;
       if (dashStatusFilter === 'submitted' && r.status !== 'submitted') return false;
 
@@ -4360,34 +5610,28 @@
         if (!hay.includes(query) && !hay.includes(qAscii)) return false;
       }
 
-      if (dateFilterAscii.length >= 4) {
-        const candidates = [
-          NU.toAsciiDigits(r.appointmentDateBs || ''),
-          NU.toAsciiDigits(r.updatedBsDate || ''),
-          NU.toAsciiDigits(r.dobLoc || ''),
-          r.submittedAt ? NU.adToBs(r.submittedAt.slice(0, 10)) : '',
-          r.updatedAt ? NU.adToBs(r.updatedAt.slice(0, 10)) : ''
-        ];
-        if (!candidates.some((d) => d && d.includes(dateFilterAscii))) {
-          return false;
-        }
+      if (!recordMatchesNepaliDateFilter(r, dashDatePreset, dateFilterRaw)) {
+        return false;
       }
 
       return true;
     });
 
-    // Order unified table: In Progress (drafts) at top, Done (submitted) below
     filtered.sort((a, b) => {
       const aDone = a.status === 'submitted' ? 1 : 0;
       const bDone = b.status === 'submitted' ? 1 : 0;
-      if (aDone !== bDone) return aDone - bDone;
       if (sortMode === 'dateDesc') {
+        if (aDone !== bDone) return aDone - bDone;
         return getRecordSortableBsDate(b).localeCompare(getRecordSortableBsDate(a));
       }
       if (sortMode === 'dateAsc') {
+        if (aDone !== bDone) return aDone - bDone;
         return getRecordSortableBsDate(a).localeCompare(getRecordSortableBsDate(b));
       }
-      return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+      if (aDone !== bDone) return aDone - bDone;
+      const bKey = String(b.updatedAt || getRecordCreatedAt(b) || '');
+      const aKey = String(a.updatedAt || getRecordCreatedAt(a) || '');
+      return bKey.localeCompare(aKey);
     });
 
     const allDraftCount = records.filter((r) => r.status === 'draft').length;
@@ -4400,21 +5644,26 @@
     if ($('dashSubmittedCount')) $('dashSubmittedCount').textContent = String(allSubmittedCount);
     if ($('draftBadgeCount')) $('draftBadgeCount').textContent = String(allDraftCount);
     if ($('submittedBadgeCount')) $('submittedBadgeCount').textContent = String(allSubmittedCount);
+    if ($('dashAnalysisCount')) {
+      $('dashAnalysisCount').textContent = String(countRecordsForToday(records, 'records'));
+    }
 
     const tbody = $('unifiedRecordsBody');
     if (!tbody) return;
     tbody.innerHTML = '';
     const visibleColumns = normalizeTableColumns(uiPrefs.tableColumns);
+    const recBtnPrefs = normalizeActionButtons(uiPrefs.actionButtons).records;
+    const showRecordActionsCol = RECORD_ACTION_BUTTONS.some(({ key }) => Boolean(recBtnPrefs[key]));
     const tableHead = $('unifiedRecordsHead');
     if (tableHead) {
       tableHead.innerHTML = `<tr>${bulkSelectMode ? '<th scope="col" class="bulk-select-cell"><input type="checkbox" id="selectVisibleRecords" aria-label="Select visible records" /></th>' : ''}${visibleColumns.map((key) => {
         const column = TABLE_COLUMNS.find((item) => item.key === key);
         return `<th scope="col" data-column="${key}">${escapeHtml(column ? column.label : key)}</th>`;
-      }).join('')}<th scope="col" data-column="actions">Actions</th></tr>`;
+      }).join('')}${showRecordActionsCol ? '<th scope="col" data-column="actions">Actions</th>' : ''}</tr>`;
     }
 
     if (!filtered.length) {
-      tbody.innerHTML = `<tr><td colspan="${visibleColumns.length + 1 + Number(bulkSelectMode)}" class="dash-empty-row">No records match these filters. Start a new enrollment from the Form tab.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="${visibleColumns.length + Number(showRecordActionsCol) + Number(bulkSelectMode)}" class="dash-empty-row">No records match these filters. Start a new enrollment from the Form tab.</td></tr>`;
       updateBulkSelectionUi();
       return;
     }
@@ -4423,34 +5672,24 @@
       const isDone = rec.status === 'submitted';
       const tr = document.createElement('tr');
       const fullName = rec.applicantNameEn || rec.applicantNameNp || '(Unnamed)';
-      tr.className = `record-row ${isDone ? 'status-row-done' : 'status-row-draft'}`;
+      const isPinTarget = pendingUniversalPin && pendingUniversalPin.source === 'records' && String(rec.id) === String(pendingUniversalPin.id);
+      tr.className = `record-row ${isDone ? 'status-row-done' : 'status-row-draft'}${isPinTarget ? ' us-jumped-target' : ''}`;
       tr.dataset.recordStatus = isDone ? 'done' : 'in-progress';
-      tr.tabIndex = 0;
-      tr.setAttribute(
-        'aria-label',
-        `View ${fullName}, ${isDone ? 'done' : 'in progress'}, reference ${rec.requestNumber || 'unknown'}`
-      );
-      tr.innerHTML = `${bulkSelectMode ? `<td class="bulk-select-cell"><input type="checkbox" class="record-select-checkbox" data-record-id="${escapeHtml(rec.id)}" aria-label="Select ${escapeHtml(fullName)}" ${selectedRecordIds.has(String(rec.id)) ? 'checked' : ''} /></td>` : ''}${visibleColumns.map((key) => `<td data-column="${key}">${getRecordColumnValue(rec, key)}</td>`).join('')}
-        <td data-column="actions" class="record-actions-cell">
-          <button type="button" class="btn-primary btn-sm dash-edit-btn">Edit</button>
-          <button type="button" class="btn-secondary btn-sm dash-updates-btn">Updates</button>
-          ${isDone ? '<button type="button" class="btn-secondary btn-sm dash-receipt-btn">Print</button>' : ''}
-          <button type="button" class="btn-outline btn-sm dash-delete-btn" title="Delete record">Delete</button>
-        </td>`;
-      const openDetails = (event) => {
-        if (event.target.closest('button, a, input, select')) return;
-        renderRecordDetails(rec);
-      };
-      tr.addEventListener('click', openDetails);
-      tr.addEventListener('keydown', (event) => {
-        if ((event.key === 'Enter' || event.key === ' ') && !event.target.closest('button')) {
-          event.preventDefault();
-          renderRecordDetails(rec);
-        }
-      });
+      const actionsHtml = showRecordActionsCol
+        ? `<td data-column="actions" class="record-actions-cell">
+          ${recBtnPrefs.view ? '<button type="button" class="btn-secondary btn-sm dash-view-btn">View Details</button>' : ''}
+          ${recBtnPrefs.edit ? '<button type="button" class="btn-primary btn-sm dash-edit-btn">Edit</button>' : ''}
+          ${recBtnPrefs.updates ? '<button type="button" class="btn-secondary btn-sm dash-updates-btn">Updates</button>' : ''}
+          ${isDone && recBtnPrefs.receipt ? '<button type="button" class="btn-secondary btn-sm dash-receipt-btn">Print</button>' : ''}
+          ${isDone && recBtnPrefs.prevoter ? '<button type="button" class="btn-secondary btn-sm dash-prevoter-btn" title="Add to Pre Voterlist &amp; print Voterlist slip">+ Pre Voterlist</button>' : ''}
+          ${recBtnPrefs.delete ? '<button type="button" class="btn-outline btn-sm dash-delete-btn" title="Delete record">Delete</button>' : ''}
+        </td>`
+        : '';
+      tr.innerHTML = `${bulkSelectMode ? `<td class="bulk-select-cell"><input type="checkbox" class="record-select-checkbox" data-record-id="${escapeHtml(rec.id)}" aria-label="Select ${escapeHtml(fullName)}" ${selectedRecordIds.has(String(rec.id)) ? 'checked' : ''} /></td>` : ''}${visibleColumns.map((key) => `<td data-column="${key}">${getRecordColumnValue(rec, key)}</td>`).join('')}${actionsHtml}`;
 
-      tr.querySelector('.dash-edit-btn').addEventListener('click', () => editRecordWithNewReference(rec));
-      tr.querySelector('.dash-updates-btn').addEventListener('click', () => renderRecordDetailsView(rec, 'updates'));
+      tr.querySelector('.dash-view-btn')?.addEventListener('click', () => renderRecordDetails(rec));
+      tr.querySelector('.dash-edit-btn')?.addEventListener('click', () => editRecordWithNewReference(rec));
+      tr.querySelector('.dash-updates-btn')?.addEventListener('click', () => renderRecordDetailsView(rec, 'updates'));
       tr.querySelector('.record-select-checkbox')?.addEventListener('change', (event) => {
         const id = String(rec.id);
         if (event.currentTarget.checked) selectedRecordIds.add(id);
@@ -4460,14 +5699,51 @@
 
       const recBtn = tr.querySelector('.dash-receipt-btn');
       if (recBtn) {
-        recBtn.addEventListener('click', () => {
-          lastReceiptHtml = rec.receiptHtml;
-          lastReceiptFilename = `NID-Receipt-${rec.requestNumber}.html`;
-          printReceiptDirectly(rec.receiptHtml, { returnToDashboard: false });
+        recBtn.addEventListener('click', (event) => {
+          event.stopPropagation();
+          const fd = rec.formData && typeof rec.formData === 'object' ? rec.formData : {};
+          const receiptSource = (rec.receiptHtml && String(rec.receiptHtml).trim())
+            ? rec.receiptHtml
+            : buildClientFallbackReceiptHtml(rec.requestNumber || '', fd);
+          lastSubmittedPreVoterPayload = buildPreVoterPayloadFromRecord(rec);
+          lastReceiptHtml = receiptSource;
+          lastReceiptFilename = `NID-Receipt-${rec.requestNumber || 'receipt'}.html`;
+          openReceiptPrintModal(receiptSource, lastSubmittedPreVoterPayload.requestNumber, { returnToDashboard: false });
         });
       }
 
-      tr.querySelector('.dash-delete-btn').addEventListener('click', async (event) => {
+      const pvAddBtn = tr.querySelector('.dash-prevoter-btn');
+      if (pvAddBtn) {
+        pvAddBtn.addEventListener('click', async (event) => {
+          event.stopPropagation();
+          const btn = event.currentTarget || pvAddBtn;
+          const confirmed = await showAppDialog({
+            title: 'Add to Pre Voterlist?',
+            message: `Confirm you want to add ${fullName} (Ref ${rec.requestNumber || '—'}) to Pre Voterlist and print the Voterlist paper.`,
+            confirmLabel: 'Confirm & Print',
+            cancelLabel: 'Cancel'
+          });
+          if (!confirmed) return;
+
+          const prevLabel = btn.textContent;
+          btn.disabled = true;
+          btn.textContent = 'Adding...';
+          try {
+            const payload = buildPreVoterPayloadFromRecord(rec);
+            const savedResult = await savePreVoterRecordPayload(payload);
+            showToast('Added to Pre Voterlist · Printing Voterlist slip...');
+            isDirectPrinting = false;
+            printReceiptDirectly(savedResult.voterlistPrintHtml, { returnToDashboard: false });
+          } catch (err) {
+            showToast(`Could not add to Pre Voterlist: ${err.message}`);
+          } finally {
+            btn.disabled = false;
+            btn.textContent = prevLabel;
+          }
+        });
+      }
+
+      tr.querySelector('.dash-delete-btn')?.addEventListener('click', async (event) => {
         const button = event.currentTarget;
         const confirmed = await showAppDialog({
           title: 'Delete this record?',
@@ -4578,6 +5854,737 @@
     }
   }
 
+  // ==================== PRE-VOTERLIST REGISTRY & UNIVERSAL MODAL ====================
+  function upsertPreVoterCacheItem(record) {
+    if (!record) return;
+    const targetId = String(record.id || record._id || '');
+    const idx = preVoterRecordsCache.findIndex((item) =>
+      (targetId && String(item.id || item._id || '') === targetId) ||
+      (record.requestNumber && item.requestNumber === record.requestNumber)
+    );
+    if (idx >= 0) {
+      preVoterRecordsCache[idx] = { ...preVoterRecordsCache[idx], ...record, id: targetId || preVoterRecordsCache[idx].id };
+    } else {
+      preVoterRecordsCache.unshift({ ...record, id: targetId });
+    }
+    invalidateAnalysisCache();
+    savePreVoterCacheToStorage(preVoterRecordsCache);
+  }
+
+  function setPreVoterStatusFilter(filter) {
+    pvStatusFilter = ['all', 'pending_nin', 'nin_updated'].includes(filter) ? filter : 'all';
+    document.querySelectorAll('#pvStatusTabs .dash-tab').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.pvFilter === pvStatusFilter);
+    });
+    renderPreVoterlist();
+  }
+
+  async function loadPreVoterlistRecordsFromDb({ silent = false } = {}) {
+    try {
+      const resp = await apiFetch('/api/prevoterlist', { cache: 'no-store' });
+      const rawText = await resp.text();
+      let data = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        data = {};
+      }
+      if (!resp.ok || !data.ok || !Array.isArray(data.records)) {
+        throw new Error(data.error || `Could not load Pre Voterlist (HTTP ${resp.status}).`);
+      }
+      const prevSvgById = new Map(
+        preVoterRecordsCache
+          .filter((r) => r && r.id && r.qrSvg)
+          .map((r) => [String(r.id), r.qrSvg])
+      );
+      preVoterRecordsCache = data.records.map((rec) => {
+        const id = String(rec.id || rec._id || '');
+        return {
+          ...rec,
+          id,
+          qrSvg: prevSvgById.get(id) || rec.qrSvg || '',
+        };
+      });
+      invalidateAnalysisCache();
+      savePreVoterCacheToStorage(preVoterRecordsCache);
+      renderPreVoterlist();
+      return true;
+    } catch (err) {
+      if (!silent) showToast(`Pre Voterlist sync error: ${err.message}`);
+      renderPreVoterlist();
+      return false;
+    }
+  }
+
+  function formatPreVoterHistoryHtml(record) {
+    const updates = Array.isArray(record && record.updates) ? record.updates : [];
+    if (!updates.length) {
+      return '<p class="record-details-empty">Initial registration recorded. Any edit or NID / NIN update will appear here.</p>';
+    }
+    return `<ol class="record-history-timeline">${updates.map((u, idx) => {
+      const fields = Array.isArray(u.changedFields) ? u.changedFields : [];
+      const changesHtml = fields.length
+        ? `<div class="record-history-changes">${fields.map((f) => `<span>${escapeHtml(f)}</span>`).join('')}</div>`
+        : '<p class="record-history-no-changes">Initial Pre-Voterlist record created</p>';
+      return `<li class="record-history-entry">
+        <span class="record-history-marker">${idx === 0 ? '●' : '○'}</span>
+        <article>
+          <div class="record-history-meta">
+            <strong>${escapeHtml(u.action || 'Record updated')}</strong>
+            <time>${escapeHtml(formatRecordDate(u.at))}</time>
+          </div>
+          ${changesHtml}
+        </article>
+      </li>`;
+    }).join('')}</ol>`;
+  }
+
+  function renderPreVoterModalState(record, qrSvg = '') {
+    if (!record) return;
+    activePreVoterRecord = { ...record, qrSvg: qrSvg || record.qrSvg || '' };
+    const hasNin = Boolean(String(record.ninNumber || '').trim());
+    const fullName = record.applicantNameEn || record.applicantNameNp || 'Pre-Voterlist Record';
+    if ($('pvModalTitle')) $('pvModalTitle').textContent = fullName;
+    if ($('pvModalSubtitle')) {
+      $('pvModalSubtitle').textContent = `Reference ${record.requestNumber || '—'} · ${hasNin ? `NIN ${record.ninNumber}` : 'NIN pending'} · Updated ${formatRecordDate(record.updatedAt)}`;
+    }
+    const badge = $('pvModalNinStatusBadge');
+    if (badge) {
+      badge.className = `status-pill ${hasNin ? 'nin-updated' : 'nin-pending'}`;
+      badge.textContent = hasNin ? 'NIN Updated' : 'NIN Not Entered';
+    }
+    if ($('pvFieldNinNumber')) $('pvFieldNinNumber').value = formatNinDigits(record.ninNumber || '') || record.ninNumber || '';
+    if ($('pvFieldNameEn')) $('pvFieldNameEn').value = record.applicantNameEn || '';
+    if ($('pvFieldNameNp')) $('pvFieldNameNp').value = record.applicantNameNp || '';
+    if ($('pvFieldDobLoc')) $('pvFieldDobLoc').value = record.dobLoc || '';
+    if ($('pvFieldDob')) $('pvFieldDob').value = record.dob || '';
+    if ($('pvFieldMobile')) $('pvFieldMobile').value = record.mobilePhone || '';
+    if ($('pvFieldCitizenshipNo')) $('pvFieldCitizenshipNo').value = record.citizenshipNo || '';
+    if ($('pvFieldUpdateNote')) $('pvFieldUpdateNote').value = '';
+
+    const qrHref = getPreVoterPublicQrUrl(record);
+    if ($('pvModalVisitQrLink')) $('pvModalVisitQrLink').href = qrHref;
+  }
+
+  async function openPreVoterlistModal(rec) {
+    if (!rec) return;
+    const statusBanner = $('pvModalStatusBanner');
+    if (statusBanner) {
+      statusBanner.textContent = '';
+      statusBanner.classList.add('hidden');
+      statusBanner.classList.remove('is-error', 'is-success');
+    }
+    renderPreVoterModalState(rec, rec.qrSvg || '');
+    openModal('preVoterlistModal');
+
+    if (rec.id) {
+      try {
+        const resp = await apiFetch(`/api/prevoterlist?id=${encodeURIComponent(rec.id)}`, { cache: 'no-store' });
+        const data = await resp.json();
+        if (resp.ok && data.ok && data.record) {
+          const fresh = { ...data.record, qrSvg: data.qrSvg || '' };
+          upsertPreVoterCacheItem(fresh);
+          if (activePreVoterRecord && String(activePreVoterRecord.id) === String(fresh.id)) {
+            renderPreVoterModalState(fresh, fresh.qrSvg);
+          }
+          renderPreVoterlist();
+        }
+      } catch {
+        // Keep cached view visible even if background refresh fails
+      }
+    }
+  }
+
+  async function savePreVoterlistModalChanges() {
+    if (!activePreVoterRecord || !activePreVoterRecord.id) return;
+    const saveBtn = $('pvModalSaveBtn');
+    const statusBanner = $('pvModalStatusBanner');
+    const prevText = saveBtn ? saveBtn.textContent : 'Save Changes & Track';
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving...';
+    }
+    if (statusBanner) {
+      statusBanner.classList.add('hidden');
+      statusBanner.classList.remove('is-error', 'is-success');
+    }
+    try {
+      const rawNinInput = ($('pvFieldNinNumber')?.value || '').trim();
+      const ninDigits = rawNinInput.replace(/\D/g, '');
+      if (rawNinInput && ninDigits.length !== 10) {
+        throw new Error('NID / NIN number must be exactly 10 digits (e.g. 199-018-866-8).');
+      }
+      const formattedNin = rawNinInput ? formatNinDigits(ninDigits) : '';
+      if ($('pvFieldNinNumber') && formattedNin) {
+        $('pvFieldNinNumber').value = formattedNin;
+      }
+      const payload = {
+        id: activePreVoterRecord.id,
+        ninNumber: formattedNin,
+        applicantNameEn: ($('pvFieldNameEn')?.value || '').trim().toUpperCase(),
+        applicantNameNp: ($('pvFieldNameNp')?.value || '').trim(),
+        dobLoc: ($('pvFieldDobLoc')?.value || '').trim(),
+        dob: ($('pvFieldDob')?.value || '').trim(),
+        mobilePhone: ($('pvFieldMobile')?.value || '').trim(),
+        citizenshipNo: ($('pvFieldCitizenshipNo')?.value || '').trim(),
+        note: ($('pvFieldUpdateNote')?.value || '').trim(),
+      };
+      const resp = await apiFetch('/api/prevoterlist', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok || !data.record) {
+        throw new Error(data.error || `Failed to save changes (HTTP ${resp.status}).`);
+      }
+      const updated = { ...data.record, qrSvg: data.qrSvg || activePreVoterRecord.qrSvg || '' };
+      upsertPreVoterCacheItem(updated);
+      renderPreVoterModalState(updated, updated.qrSvg);
+      renderPreVoterlist();
+      if (statusBanner) {
+        statusBanner.textContent = 'Saved updates to Pre-Voterlist database and recorded in Update History.';
+        statusBanner.classList.add('is-success');
+        statusBanner.classList.remove('hidden');
+      }
+      showToast('Pre-Voterlist record updated.');
+    } catch (err) {
+      if (statusBanner) {
+        statusBanner.textContent = err.message || 'Could not save Pre-Voterlist updates.';
+        statusBanner.classList.add('is-error');
+        statusBanner.classList.remove('hidden');
+      }
+      showToast(err.message || 'Could not update Pre-Voterlist record.');
+    } finally {
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = prevText;
+      }
+    }
+  }
+
+  async function printPreVoterRecordSlip(rec, buttonEl) {
+    if (!rec) return;
+    let svg = rec.qrSvg || '';
+    let latestRec = rec;
+    const prevLabel = buttonEl ? buttonEl.textContent : '';
+    if (!svg && rec.id) {
+      if (buttonEl) {
+        buttonEl.disabled = true;
+        buttonEl.textContent = 'Preparing...';
+      }
+      try {
+        const resp = await apiFetch(`/api/prevoterlist?id=${encodeURIComponent(rec.id)}`, { cache: 'no-store' });
+        const data = await resp.json();
+        if (resp.ok && data.ok) {
+          svg = data.qrSvg || '';
+          if (data.record) {
+            latestRec = { ...data.record, qrSvg: svg };
+            upsertPreVoterCacheItem(latestRec);
+          }
+        }
+      } catch {
+        // Fallback to printing with existing record data
+      } finally {
+        if (buttonEl) {
+          buttonEl.disabled = false;
+          buttonEl.textContent = prevLabel;
+        }
+      }
+    }
+    const html = buildStandaloneVoterlistPrintHtml(latestRec, svg);
+    printReceiptDirectly(html, { returnToDashboard: false });
+  }
+
+  async function deletePreVoterlistRecord(rec, buttonEl) {
+    if (!rec || !rec.id) return;
+    const fullName = rec.applicantNameEn || rec.applicantNameNp || '(Unnamed)';
+    const confirmed = await showAppDialog({
+      title: 'Delete this Pre-Voterlist record?',
+      message: `Permanently remove ${fullName} (Ref ${rec.requestNumber || '—'}) from Pre Voterlist? Its dynamic QR link will stop working. This cannot be undone.`,
+      confirmLabel: 'Delete permanently',
+      cancelLabel: 'Keep record',
+      tone: 'danger',
+      requireText: 'DELETE'
+    });
+    if (!confirmed) return;
+
+    if (buttonEl) buttonEl.disabled = true;
+    try {
+      const resp = await apiFetch(`/api/prevoterlist?id=${encodeURIComponent(rec.id)}`, {
+        method: 'DELETE',
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) {
+        throw new Error(data.error || `Could not delete record (HTTP ${resp.status}).`);
+      }
+      preVoterRecordsCache = preVoterRecordsCache.filter((item) => String(item.id) !== String(rec.id));
+      invalidateAnalysisCache();
+      savePreVoterCacheToStorage(preVoterRecordsCache);
+      if (activePreVoterRecord && String(activePreVoterRecord.id) === String(rec.id)) {
+        closeModal('preVoterlistModal');
+        activePreVoterRecord = null;
+      }
+      renderPreVoterlist();
+      showToast('Pre-Voterlist record permanently deleted.');
+    } catch (err) {
+      if (buttonEl) buttonEl.disabled = false;
+      showToast(`Delete failed: ${err.message}`);
+    }
+  }
+
+  function renderPreVoterlist() {
+    const list = Array.isArray(preVoterRecordsCache) ? preVoterRecordsCache : [];
+    const totalCount = list.length;
+    const updatedCount = list.filter((r) => Boolean(String(r.ninNumber || '').trim())).length;
+    const pendingCount = totalCount - updatedCount;
+
+    if ($('preVoterlistBadge')) $('preVoterlistBadge').textContent = String(totalCount);
+    if ($('pvTotalCount')) $('pvTotalCount').textContent = String(totalCount);
+    if ($('pvPendingCount')) $('pvPendingCount').textContent = String(pendingCount);
+    if ($('pvUpdatedCount')) $('pvUpdatedCount').textContent = String(updatedCount);
+    if ($('pvTabAllCount')) $('pvTabAllCount').textContent = String(totalCount);
+    if ($('pvTabPendingCount')) $('pvTabPendingCount').textContent = String(pendingCount);
+    if ($('pvTabUpdatedCount')) $('pvTabUpdatedCount').textContent = String(updatedCount);
+    if ($('pvAnalysisCount')) {
+      $('pvAnalysisCount').textContent = String(countRecordsForToday(list, 'prevoterlist'));
+    }
+
+    const tbody = $('preVoterlistTableBody');
+    if (!tbody) return;
+
+    const query = ($('pvSearchInput')?.value || '').trim().toLowerCase();
+    const qAscii = NU.toAsciiDigits(query);
+    const pvDateRaw = $('pvDateFilterBs') ? $('pvDateFilterBs').value : '';
+    const sortMode = $('pvSortSelect')?.value || 'recent';
+
+    const filtered = list.filter((r) => {
+      if (pendingUniversalPin && pendingUniversalPin.source === 'prevoterlist') {
+        return String(r.id || r._id) === String(pendingUniversalPin.id);
+      }
+      const hasNin = Boolean(String(r.ninNumber || '').trim());
+      if (pvStatusFilter === 'pending_nin' && hasNin) return false;
+      if (pvStatusFilter === 'nin_updated' && !hasNin) return false;
+      if (query) {
+        const hay = [
+          r.requestNumber,
+          r.ninNumber,
+          r.applicantNameEn,
+          r.applicantNameNp,
+          r.mobilePhone,
+          r.dob,
+          r.dobLoc,
+          NU.toAsciiDigits(r.dobLoc || ''),
+          r.citizenshipNo,
+          NU.toAsciiDigits(r.citizenshipNo || ''),
+        ].join(' ').toLowerCase();
+        if (!hay.includes(query) && !hay.includes(qAscii)) return false;
+      }
+      if (!recordMatchesNepaliDateFilter(r, pvDatePreset, pvDateRaw)) {
+        return false;
+      }
+      return true;
+    });
+
+    filtered.sort((a, b) => {
+      const aHas = Boolean(String(a.ninNumber || '').trim());
+      const bHas = Boolean(String(b.ninNumber || '').trim());
+      if (sortMode === 'nameAsc') {
+        if (aHas !== bHas) return aHas ? 1 : -1;
+        return String(a.applicantNameEn || '').localeCompare(String(b.applicantNameEn || ''));
+      }
+      if (sortMode === 'oldest') {
+        if (aHas !== bHas) return aHas ? 1 : -1;
+        return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+      }
+      if (aHas !== bHas) return aHas ? 1 : -1;
+      return String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || ''));
+    });
+
+    if ($('pvVisibleCount')) $('pvVisibleCount').textContent = String(filtered.length);
+    const pvBtnPrefs = normalizeActionButtons(uiPrefs.actionButtons).prevoterlist;
+    const showPvActionsCol = PREVOTER_ACTION_BUTTONS.some(({ key }) => Boolean(pvBtnPrefs[key]));
+    if ($('pvActionsColHead')) $('pvActionsColHead').classList.toggle('hidden', !showPvActionsCol);
+    tbody.innerHTML = '';
+
+    if (!filtered.length) {
+      const msg = totalCount === 0
+        ? 'No Pre-Voterlist records yet. Tick "Register Voterlist" when printing an enrollment receipt.'
+        : 'No Pre-Voterlist records match the current filter.';
+      tbody.innerHTML = `<tr><td colspan="${6 + Number(showPvActionsCol)}" class="dash-empty-row">${escapeHtml(msg)}</td></tr>`;
+      return;
+    }
+
+    filtered.forEach((rec) => {
+      const hasNin = Boolean(String(rec.ninNumber || '').trim());
+      const createdIso = rec.createdAt || rec.updatedAt || '';
+      const updatedIso = rec.updatedAt || rec.createdAt || '';
+      const tr = document.createElement('tr');
+      const isPinTarget = pendingUniversalPin && pendingUniversalPin.source === 'prevoterlist' && String(rec.id || rec._id) === String(pendingUniversalPin.id);
+      tr.className = `record-row pv-record-row ${hasNin ? 'pv-row-updated status-row-done' : 'pv-row-pending status-row-draft'}${isPinTarget ? ' us-jumped-target' : ''}`;
+      const qrHref = getPreVoterPublicQrUrl(rec);
+      const dobSecondary = [rec.mobilePhone, rec.citizenshipNo && `CC: ${rec.citizenshipNo}`].filter(Boolean).join(' · ') || '—';
+      const pvActionsHtml = showPvActionsCol
+        ? `<td class="record-actions-cell">
+          ${pvBtnPrefs.edit ? '<button type="button" class="btn-primary btn-sm pv-open-btn">Edit</button>' : ''}
+          ${pvBtnPrefs.qr ? `<a href="${escapeHtml(qrHref)}" target="_blank" rel="noopener noreferrer" class="btn-secondary btn-sm pv-action-link pv-visit-qr-btn">QR ↗</a>` : ''}
+          ${pvBtnPrefs.print ? '<button type="button" class="btn-secondary btn-sm pv-print-btn">Print</button>' : ''}
+          ${pvBtnPrefs.delete ? '<button type="button" class="btn-outline btn-sm pv-delete-btn" title="Delete Pre-Voterlist record">Delete</button>' : ''}
+        </td>`
+        : '';
+
+      tr.innerHTML = `
+        <td><span class="ref-code-badge">${escapeHtml(rec.requestNumber || '—')}</span></td>
+        <td>
+          <div class="table-primary-value">${escapeHtml(rec.applicantNameEn || '(Unnamed)')}</div>
+          ${rec.applicantNameNp ? `<div class="table-secondary-value">${escapeHtml(rec.applicantNameNp)}</div>` : ''}
+        </td>
+        <td>
+          <span class="status-pill ${hasNin ? 'nin-updated' : 'nin-pending'}">${hasNin ? 'NIN Updated' : 'Pending NIN'}</span>
+          ${hasNin ? `<span class="pv-nin-code">${escapeHtml(rec.ninNumber)}</span>` : ''}
+        </td>
+        <td>
+          <div class="table-primary-value">${escapeHtml(rec.dobLoc || rec.dob || '—')}</div>
+          <div class="table-secondary-value">${escapeHtml(dobSecondary)}</div>
+        </td>
+        <td>${formatDateWithDaysAgoCell(createdIso)}</td>
+        <td>${formatDateWithDaysAgoCell(updatedIso)}</td>
+        ${pvActionsHtml}`;
+
+      tr.querySelector('.pv-open-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        void openPreVoterlistModal(rec);
+      });
+      tr.querySelector('.pv-visit-qr-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+      });
+      tr.querySelector('.pv-print-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        void printPreVoterRecordSlip(rec, e.currentTarget);
+      });
+      tr.querySelector('.pv-delete-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        void deletePreVoterlistRecord(rec, e.currentTarget);
+      });
+
+      tbody.appendChild(tr);
+    });
+  }
+
+  let activeAnalysisSource = 'records';
+
+  function getRecordAnalyticsDateInfo(rec, sourceType) {
+    const iso = sourceType === 'prevoterlist'
+      ? (rec && (rec.createdAt || rec.updatedAt || ''))
+      : ((rec && getRecordCreatedAt(rec)) || '');
+    let adYmd = '';
+    if (iso) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(String(iso).trim())) {
+        adYmd = String(iso).trim();
+      } else {
+        const dt = new Date(iso);
+        if (!Number.isNaN(dt.getTime())) adYmd = formatDateAscii(dt);
+        else if (/^\d{4}-\d{2}-\d{2}/.test(String(iso))) adYmd = String(iso).slice(0, 10);
+      }
+    }
+    let bsYmd = adYmd ? (NU.adToBs(adYmd) || '') : '';
+    if (!bsYmd && rec) {
+      const fb = NU.toAsciiDigits(rec.updatedBsDate || rec.bsDate || '');
+      if (/^\d{4}-\d{2}-\d{2}$/.test(fb)) bsYmd = fb;
+    }
+    const bsParts = bsYmd ? bsYmd.split('-').map(Number) : [];
+    const isDone = sourceType === 'prevoterlist'
+      ? Boolean(rec && String(rec.ninNumber || '').trim())
+      : Boolean(rec && rec.status === 'submitted');
+    return {
+      adYmd,
+      bsYmd,
+      bsYear: bsParts[0] || 0,
+      bsMonth: bsParts[1] || 0,
+      isDone
+    };
+  }
+
+  function countRecordsForToday(list, sourceType) {
+    if (!Array.isArray(list) || !list.length) return 0;
+    const todayAd = formatDateAscii(new Date());
+    const todayBs = NU.adToBs(todayAd) || '';
+    let count = 0;
+    list.forEach((rec) => {
+      const info = getRecordAnalyticsDateInfo(rec, sourceType);
+      if ((info.adYmd && info.adYmd === todayAd) || (todayBs && info.bsYmd === todayBs)) {
+        count += 1;
+      }
+    });
+    return count;
+  }
+
+  function computeAnalysisSnapshot(source) {
+    const nidRecords = loadStudioRecords();
+    const pvRecords = Array.isArray(preVoterRecordsCache) ? preVoterRecordsCache : [];
+    const todayDt = new Date();
+    const todayAd = formatDateAscii(todayDt);
+    const todayBs = NU.adToBs(todayAd) || '2083-08-19';
+    const sig = `${source}|${todayAd}|${nidRecords.length}:${nidRecords[0]?.updatedAt || ''}|${pvRecords.length}:${pvRecords[0]?.updatedAt || ''}`;
+    if (analysisSnapshotCache.signature === sig && analysisSnapshotCache.data) {
+      return analysisSnapshotCache.data;
+    }
+
+    const items = [];
+    if (source === 'records' || source === 'combined') {
+      nidRecords.forEach((r) => items.push(getRecordAnalyticsDateInfo(r, 'records')));
+    }
+    if (source === 'prevoterlist' || source === 'combined') {
+      pvRecords.forEach((r) => items.push(getRecordAnalyticsDateInfo(r, 'prevoterlist')));
+    }
+
+    const [curBsYear, curBsMonth] = todayBs.split('-').map(Number);
+    const prevBsMonthYear = curBsMonth === 1 ? curBsYear - 1 : curBsYear;
+    const prevBsMonthNum = curBsMonth === 1 ? 12 : curBsMonth - 1;
+    const prevBsYear = curBsYear - 1;
+
+    const sundayDt = new Date(todayDt.getFullYear(), todayDt.getMonth(), todayDt.getDate() - todayDt.getDay());
+    const saturdayDt = new Date(sundayDt);
+    saturdayDt.setDate(sundayDt.getDate() + 6);
+    const weekStartYmd = formatDateAscii(sundayDt);
+    const weekEndYmd = formatDateAscii(saturdayDt);
+    const weekStartBs = NU.adToBs(weekStartYmd) || weekStartYmd;
+    const weekEndBs = NU.adToBs(weekEndYmd) || weekEndYmd;
+
+    const bsMonthName = (m) => (NU.BS_MONTH_NAMES_NP && NU.BS_MONTH_NAMES_NP[m - 1]) || String(m);
+
+    const summary = {
+      todayCount: 0,
+      todaySub: `BS ${NU.toDevanagariDigits(todayBs)}`,
+      weekCount: 0,
+      weekSub: `${NU.toDevanagariDigits(weekStartBs.slice(5))} – ${NU.toDevanagariDigits(weekEndBs.slice(5))}`,
+      thisMonthCount: 0,
+      thisMonthSub: `${bsMonthName(curBsMonth)} ${NU.toDevanagariDigits(curBsYear)}`,
+      prevMonthCount: 0,
+      prevMonthSub: `${bsMonthName(prevBsMonthNum)} ${NU.toDevanagariDigits(prevBsMonthYear)}`,
+      thisYearCount: 0,
+      thisYearSub: `${NU.toDevanagariDigits(curBsYear)} BS (${curBsYear})`,
+      prevYearCount: 0,
+      prevYearSub: `${NU.toDevanagariDigits(prevBsYear)} BS (${prevBsYear})`
+    };
+
+    const byAdDay = new Map();
+    const byBsMonth = new Map();
+    const byBsYear = new Map();
+    const bump = (map, key, isDone) => {
+      if (!key) return;
+      const cur = map.get(key) || { total: 0, done: 0, pending: 0 };
+      cur.total += 1;
+      if (isDone) cur.done += 1;
+      else cur.pending += 1;
+      map.set(key, cur);
+    };
+
+    items.forEach((info) => {
+      if ((info.adYmd && info.adYmd === todayAd) || (todayBs && info.bsYmd === todayBs)) {
+        summary.todayCount += 1;
+      }
+      if (info.adYmd && info.adYmd >= weekStartYmd && info.adYmd <= weekEndYmd) {
+        summary.weekCount += 1;
+      }
+      if (info.bsYear === curBsYear && info.bsMonth === curBsMonth) {
+        summary.thisMonthCount += 1;
+      }
+      if (info.bsYear === prevBsMonthYear && info.bsMonth === prevBsMonthNum) {
+        summary.prevMonthCount += 1;
+      }
+      if (info.bsYear === curBsYear) summary.thisYearCount += 1;
+      if (info.bsYear === prevBsYear) summary.prevYearCount += 1;
+
+      if (info.adYmd) bump(byAdDay, info.adYmd, info.isDone);
+      if (info.bsYear && info.bsMonth) {
+        bump(byBsMonth, `${info.bsYear}-${String(info.bsMonth).padStart(2, '0')}`, info.isDone);
+      }
+      if (info.bsYear) bump(byBsYear, String(info.bsYear), info.isDone);
+    });
+
+    // Build 12 Days: previous at top (11 days ago) -> Today at bottom (offset 0)
+    const days12 = [];
+    for (let offset = 11; offset >= 0; offset--) {
+      const dt = new Date(todayDt.getFullYear(), todayDt.getMonth(), todayDt.getDate() - offset);
+      const ymd = formatDateAscii(dt);
+      const bs = NU.adToBs(ymd) || ymd;
+      const bucket = byAdDay.get(ymd) || { total: 0, done: 0, pending: 0 };
+      const rel = offset === 0 ? 'Today' : (offset === 1 ? '1 day ago' : `${offset} days ago`);
+      const adShort = dt.toLocaleDateString([], { month: 'short', day: 'numeric' });
+      days12.push({
+        label: NU.toDevanagariDigits(bs),
+        sub: `${adShort} · ${rel}`,
+        isCurrent: offset === 0,
+        ...bucket
+      });
+    }
+
+    // Build 12 Months (BS): previous at top (11 months back) -> current BS month at bottom
+    const months12 = [];
+    for (let offset = 11; offset >= 0; offset--) {
+      let totalMonths = (curBsYear * 12 + (curBsMonth - 1)) - offset;
+      const mYear = Math.floor(totalMonths / 12);
+      const mMonth = (totalMonths % 12) + 1;
+      const key = `${mYear}-${String(mMonth).padStart(2, '0')}`;
+      const bucket = byBsMonth.get(key) || { total: 0, done: 0, pending: 0 };
+      months12.push({
+        label: `${bsMonthName(mMonth)} ${NU.toDevanagariDigits(mYear)}`,
+        sub: offset === 0 ? `${key} · Current Month` : key,
+        isCurrent: offset === 0,
+        ...bucket
+      });
+    }
+
+    // Build 12 Years (BS): previous at top (curBsYear - 11) -> current BS year at bottom
+    const years12 = [];
+    for (let offset = 11; offset >= 0; offset--) {
+      const yr = curBsYear - offset;
+      const key = String(yr);
+      const bucket = byBsYear.get(key) || { total: 0, done: 0, pending: 0 };
+      years12.push({
+        label: `${NU.toDevanagariDigits(yr)} BS`,
+        sub: offset === 0 ? `${yr} · Current Year` : String(yr),
+        isCurrent: offset === 0,
+        ...bucket
+      });
+    }
+
+    const result = { summary, days12, months12, years12 };
+    analysisSnapshotCache = { signature: sig, data: result };
+    return result;
+  }
+
+  function renderAnalysisColumnRows(containerId, totalBadgeId, rows, source) {
+    const container = $(containerId);
+    const totalEl = $(totalBadgeId);
+    if (!container) return;
+    const maxVal = Math.max(1, ...rows.map((r) => r.total));
+    const totalSum = rows.reduce((acc, r) => acc + r.total, 0);
+    if (totalEl) totalEl.textContent = String(totalSum);
+    const doneLabel = source === 'prevoterlist' ? 'NIN' : 'Done';
+    const pendLabel = source === 'prevoterlist' ? 'Pend' : 'Draft';
+
+    container.innerHTML = rows.map((row) => {
+      const pct = row.total > 0 ? Math.max(6, Math.round((row.total / maxVal) * 100)) : 0;
+      const splitHtml = row.total > 0
+        ? `<span class="analysis-row-split">${doneLabel} ${row.done} · ${pendLabel} ${row.pending}</span>`
+        : '';
+      return `
+        <div class="analysis-row${row.isCurrent ? ' is-current-row' : ''}">
+          <div class="analysis-row-top">
+            <div>
+              <span class="analysis-row-title">${escapeHtml(row.label)}</span>
+              <span class="analysis-row-sub">${escapeHtml(row.sub)}</span>
+            </div>
+            <div class="analysis-row-nums">
+              ${splitHtml}
+              <strong class="analysis-row-badge">${row.total}</strong>
+            </div>
+          </div>
+          <div class="analysis-bar-track"><div class="analysis-bar-fill" style="width:${pct}%"></div></div>
+        </div>`;
+    }).join('');
+  }
+
+  function renderAnalysisModal() {
+    const snap = computeAnalysisSnapshot(activeAnalysisSource);
+    const s = snap.summary;
+    if ($('anTodayCount')) $('anTodayCount').textContent = String(s.todayCount);
+    if ($('anTodaySub')) $('anTodaySub').textContent = s.todaySub;
+    if ($('anWeekCount')) $('anWeekCount').textContent = String(s.weekCount);
+    if ($('anWeekSub')) $('anWeekSub').textContent = s.weekSub;
+    if ($('anThisMonthCount')) $('anThisMonthCount').textContent = String(s.thisMonthCount);
+    if ($('anThisMonthSub')) $('anThisMonthSub').textContent = s.thisMonthSub;
+    if ($('anPrevMonthCount')) $('anPrevMonthCount').textContent = String(s.prevMonthCount);
+    if ($('anPrevMonthSub')) $('anPrevMonthSub').textContent = s.prevMonthSub;
+    if ($('anThisYearCount')) $('anThisYearCount').textContent = String(s.thisYearCount);
+    if ($('anThisYearSub')) $('anThisYearSub').textContent = s.thisYearSub;
+    if ($('anPrevYearCount')) $('anPrevYearCount').textContent = String(s.prevYearCount);
+    if ($('anPrevYearSub')) $('anPrevYearSub').textContent = s.prevYearSub;
+
+    renderAnalysisColumnRows('an12DaysList', 'an12DaysTotal', snap.days12, activeAnalysisSource);
+    renderAnalysisColumnRows('an12MonthsList', 'an12MonthsTotal', snap.months12, activeAnalysisSource);
+    renderAnalysisColumnRows('an12YearsList', 'an12YearsTotal', snap.years12, activeAnalysisSource);
+  }
+
+  function openAnalysisModal(defaultSource = 'records') {
+    activeAnalysisSource = ['records', 'prevoterlist', 'combined'].includes(defaultSource) ? defaultSource : 'records';
+    document.querySelectorAll('#analysisSourceTabs .analysis-source-tab').forEach((btn) => {
+      btn.classList.toggle('active', (btn.dataset.analysisSource || 'records') === activeAnalysisSource);
+    });
+    renderAnalysisModal();
+    openModal('analysisModal');
+  }
+
+  function setupPreVoterlist() {
+    document.querySelectorAll('#pvStatusTabs .dash-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        pendingUniversalPin = null;
+        setPreVoterStatusFilter(btn.dataset.pvFilter || 'all');
+      });
+    });
+    if ($('pvSearchInput')) {
+      $('pvSearchInput').addEventListener('input', () => {
+        pendingUniversalPin = null;
+        renderPreVoterlist();
+      });
+    }
+    if ($('pvSortSelect')) {
+      $('pvSortSelect').addEventListener('change', () => {
+        pendingUniversalPin = null;
+        renderPreVoterlist();
+      });
+    }
+    if ($('pvRefreshBtn')) {
+      $('pvRefreshBtn').addEventListener('click', async () => {
+        const btn = $('pvRefreshBtn');
+        const prev = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = 'Syncing...';
+        try {
+          const ok = await loadPreVoterlistRecordsFromDb({ silent: false });
+          if (ok) showToast(`Pre Voterlist synced (${preVoterRecordsCache.length} records).`);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = prev;
+        }
+      });
+    }
+    if ($('pvModalCloseBtn')) {
+      $('pvModalCloseBtn').addEventListener('click', () => closeModal('preVoterlistModal'));
+    }
+    if ($('pvModalCancelBtn')) {
+      $('pvModalCancelBtn').addEventListener('click', () => closeModal('preVoterlistModal'));
+    }
+    if ($('pvFieldNinNumber')) {
+      $('pvFieldNinNumber').addEventListener('input', (e) => {
+        e.currentTarget.value = formatNinDigits(e.currentTarget.value);
+      });
+    }
+    if ($('pvModalForm')) {
+      $('pvModalForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        void savePreVoterlistModalChanges();
+      });
+    }
+    if ($('pvModalDeleteBtn')) {
+      $('pvModalDeleteBtn').addEventListener('click', (e) => {
+        if (activePreVoterRecord) {
+          void deletePreVoterlistRecord(activePreVoterRecord, e.currentTarget);
+        }
+      });
+    }
+    if ($('pvModalPrintBtn')) {
+      $('pvModalPrintBtn').addEventListener('click', (e) => {
+        if (activePreVoterRecord) {
+          void printPreVoterRecordSlip(activePreVoterRecord, e.currentTarget);
+        }
+      });
+    }
+    renderPreVoterlist();
+  }
+
   async function requestNewEnrollmentReference() {
     const resp = await apiFetch('/api/form/new', { method: 'POST' });
     const data = await resp.json();
@@ -4603,6 +6610,9 @@
     button.disabled = true;
     button.classList.add('is-refreshing');
     try {
+      // 1. Save current form details into draft before requesting a fresh reference number
+      await saveDraft();
+
       const { status, ok, data } = await requestNewEnrollmentReference();
       if (status === 401) {
         triggerAutoOtpOnExpiry(
@@ -4615,8 +6625,18 @@
         showToast(data.error || 'Could not get a new reference number. Your form details are unchanged.');
         return;
       }
+
+      // If previous record was a draft, detach editingContext so the saved draft keeps its old reference
+      if (editingContext && editingContext.sourceStatus !== 'submitted') {
+        editingContext = null;
+        persistEditingContext();
+      }
+
       applyFreshReferenceResponse(data);
-      showToast(`New reference number: ${data.requestNumber}. Form details are unchanged.`);
+      const localDraft = snapshotCurrentFormValues();
+      localDraft._requestNumber = data.requestNumber;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(localDraft));
+      showToast(`Saved previous draft & switched to new reference ${data.requestNumber} with form data kept.`);
     } catch (error) {
       showToast(`Could not get a new reference number: ${error.message}. Your form details are unchanged.`);
     } finally {
@@ -4628,31 +6648,32 @@
   async function editRecordWithNewReference(record) {
     if (!record) return;
     try {
-      let requestNumber = record.requestNumber;
-      if (record.status === 'submitted') {
-        showToast('Requesting a fresh reference number for this submitted record...');
-        const { status, ok, data } = await requestNewEnrollmentReference();
-        if (status === 401) {
-          triggerAutoOtpOnExpiry(
-            data.error || 'Session expired — verifying OTP to edit this submitted record.',
-            () => editRecordWithNewReference(record)
-          );
-          return;
-        }
+      showToast(
+        record.status === 'submitted'
+          ? 'Requesting a fresh reference number for this submitted record...'
+          : 'Requesting a fresh reference number from the server for this draft...'
+      );
+      const { status, ok, data } = await requestNewEnrollmentReference();
+      if (status === 401) {
+        triggerAutoOtpOnExpiry(
+          data.error || 'Session expired — verifying OTP to open this record with a new reference number.',
+          () => editRecordWithNewReference(record)
+        );
+        return;
+      }
 
-        if (!ok || !data.ok || !data.requestNumber) {
-          showToast(data.error || 'Could not obtain new reference number from portal.');
-          return;
-        }
+      if (!ok || !data.ok || !data.requestNumber) {
+        showToast(data.error || 'Could not obtain new reference number from portal.');
+        return;
+      }
 
-        requestNumber = data.requestNumber;
-        if (Array.isArray(data.holidays)) addPortalHolidays(data.holidays);
-        if (data.sessionToken || data.cookieString) {
-          setPortalVerified(true, {
-            sessionToken: data.sessionToken || portalSession.sessionToken,
-            cookieString: data.cookieString || portalSession.cookieString
-          });
-        }
+      const requestNumber = data.requestNumber;
+      if (Array.isArray(data.holidays)) addPortalHolidays(data.holidays);
+      if (data.sessionToken || data.cookieString) {
+        setPortalVerified(true, {
+          sessionToken: data.sessionToken || portalSession.sessionToken,
+          cookieString: data.cookieString || portalSession.cookieString
+        });
       }
 
       const cloned = { ...(record.formData || {}) };
@@ -4680,6 +6701,9 @@
         $('selectedSlotSummary').classList.remove('hidden');
       } else {
         $('selectedSlotSummary').classList.add('hidden');
+        if (portalSession.verified && typeof triggerAppointmentAutoSearch === 'function') {
+          void triggerAppointmentAutoSearch();
+        }
       }
       $('dashboard_show_hide').classList.add('hidden');
 
@@ -4689,7 +6713,7 @@
       showToast(
         record.status === 'submitted'
           ? `Editing submitted record with new reference ${requestNumber}. Submit to update and print.`
-          : `Draft ${requestNumber} opened for editing.`
+          : `Draft opened with new reference ${requestNumber}.`
       );
     } catch (err) {
       showToast(`Could not open record for editing: ${err.message}`);
@@ -4800,23 +6824,38 @@
     }
   }
 
-  function setupDashBsDateFilter() {
-    const input = $('dashDateFilterBs');
-    const calBtn = $('dashDateFilterCalBtn');
-    const clearBtn = $('dashDateFilterClearBtn');
-    const popup = $('dashBsCalendarPopup');
+  function setupNepaliBsFilterControl({ inputId, calBtnId, clearBtnId, popupId, getPreset, setPreset, onFilterChange }) {
+    const input = $(inputId);
+    const calBtn = $(calBtnId);
+    const clearBtn = $(clearBtnId);
+    const popup = $(popupId);
     if (!input || !popup) return;
 
-    let dashCalState = null;
+    let calState = null;
+    const PRESET_LABELS = {
+      today: 'आज (Today)',
+      yesterday: 'हिजो (Yesterday)',
+      week: 'यो हप्ता (This Week)',
+      month: 'यो महिना (This Month)',
+    };
 
-    function renderDashCal() {
-      if (!dashCalState) return;
-      const { year, month } = dashCalState;
+    function applyPreset(preset) {
+      setPreset(preset);
+      input.value = preset ? (PRESET_LABELS[preset] || preset) : '';
+      if (clearBtn) clearBtn.classList.toggle('hidden', !input.value);
+      popup.classList.add('hidden');
+      onFilterChange();
+    }
+
+    function renderCal() {
+      if (!calState) return;
+      const { year, month } = calState;
       const daysInMonth = NU.getBsMonthDays(year, month);
       const firstDayAd = NU.bsToAd(`${year}-${String(month).padStart(2, '0')}-01`);
       const startWeekday = firstDayAd ? new Date(firstDayAd + 'T00:00:00').getDay() : 0;
       const todayBsAscii = NU.adToBs(formatDateAscii(new Date()));
-      const selectedBsAscii = NU.toAsciiDigits(input.value.trim());
+      const activePreset = getPreset();
+      const selectedBsAscii = activePreset ? '' : NU.toAsciiDigits(input.value.trim());
       const monthName = (NU.BS_MONTH_NAMES_NP && NU.BS_MONTH_NAMES_NP[month - 1]) || String(month);
 
       let daysHtml = '';
@@ -4829,102 +6868,96 @@
         if (weekday === 6) classes.push('saturday');
         if (bsAscii === todayBsAscii) classes.push('today');
         if (bsAscii === selectedBsAscii) classes.push('selected');
-        daysHtml += `<button type="button" class="${classes.join(' ')}" data-dash-bs="${bsAscii}">${NU.toDevanagariDigits(d)}</button>`;
+        daysHtml += `<button type="button" class="${classes.join(' ')}" data-bs-day="${bsAscii}">${NU.toDevanagariDigits(d)}</button>`;
       }
 
+      const presetChips = [
+        ['', 'सबै (All)'],
+        ['today', 'आज (Today)'],
+        ['yesterday', 'हिजो (Yesterday)'],
+        ['week', 'यो हप्ता (Week)'],
+        ['month', 'यो महिना (Month)'],
+      ].map(([key, label]) =>
+        `<button type="button" class="bs-cal-preset-btn${activePreset === key ? ' is-active' : ''}" data-bs-preset="${key}">${label}</button>`
+      ).join('');
+
       popup.innerHTML = `
+        <div class="bs-cal-presets" role="group" aria-label="Quick Nepali date ranges">${presetChips}</div>
         <div class="bs-cal-header">
-          <button type="button" class="bs-cal-nav" data-dash-nav="-1">‹</button>
+          <button type="button" class="bs-cal-nav" data-cal-nav="-1">‹</button>
           <span class="bs-cal-title">${NU.toDevanagariDigits(year)} ${monthName} (${year})</span>
-          <button type="button" class="bs-cal-nav" data-dash-nav="1">›</button>
+          <button type="button" class="bs-cal-nav" data-cal-nav="1">›</button>
         </div>
         <div class="bs-cal-weekdays">
           <span>आइत</span><span>सोम</span><span>मंगल</span><span>बुध</span><span>बिही</span><span>शुक्र</span><span>शनि</span>
         </div>
         <div class="bs-cal-days">${daysHtml}</div>
-        <div class="bs-cal-footer">
-          <button type="button" class="btn-chip" data-dash-today="1" style="padding:2px 8px; font-size:11.5px;">आज (Today)</button>
-          <button type="button" class="btn-chip" data-dash-clear="1" style="padding:2px 8px; font-size:11.5px;">Clear Date</button>
-        </div>
       `;
 
-      popup.querySelectorAll('[data-dash-nav]').forEach((btn) => {
+      popup.querySelectorAll('[data-bs-preset]').forEach((btn) => {
         btn.addEventListener('click', (e) => {
           e.stopPropagation();
-          dashCalState.month += Number(btn.dataset.dashNav);
-          if (dashCalState.month < 1) { dashCalState.month = 12; dashCalState.year -= 1; }
-          else if (dashCalState.month > 12) { dashCalState.month = 1; dashCalState.year += 1; }
-          renderDashCal();
+          applyPreset(btn.dataset.bsPreset || '');
         });
       });
 
-      const todayBtn = popup.querySelector('[data-dash-today]');
-      if (todayBtn) {
-        todayBtn.addEventListener('click', (e) => {
+      popup.querySelectorAll('[data-cal-nav]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
           e.stopPropagation();
-          const tb = NU.adToBs(formatDateAscii(new Date())) || '2083-08-16';
-          input.value = NU.toDevanagariDigits(tb);
-          if (clearBtn) clearBtn.classList.remove('hidden');
-          popup.classList.add('hidden');
-          renderDashboard();
+          calState.month += Number(btn.dataset.calNav);
+          if (calState.month < 1) { calState.month = 12; calState.year -= 1; }
+          else if (calState.month > 12) { calState.month = 1; calState.year += 1; }
+          renderCal();
         });
-      }
+      });
 
-      const clrBtn = popup.querySelector('[data-dash-clear]');
-      if (clrBtn) {
-        clrBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          input.value = '';
-          if (clearBtn) clearBtn.classList.add('hidden');
-          popup.classList.add('hidden');
-          renderDashboard();
-        });
-      }
-
-      popup.querySelectorAll('[data-dash-bs]').forEach((dayBtn) => {
+      popup.querySelectorAll('[data-bs-day]').forEach((dayBtn) => {
         dayBtn.addEventListener('click', (e) => {
           e.stopPropagation();
-          input.value = NU.toDevanagariDigits(dayBtn.dataset.dashBs);
+          setPreset('');
+          input.value = NU.toDevanagariDigits(dayBtn.dataset.bsDay);
           if (clearBtn) clearBtn.classList.remove('hidden');
           popup.classList.add('hidden');
-          renderDashboard();
+          onFilterChange();
         });
       });
     }
 
-    function openDashPopup() {
-      const curAscii = NU.toAsciiDigits(input.value.trim()) || NU.adToBs(formatDateAscii(new Date())) || '2083-08-16';
+    function openPopup() {
+      const curAscii = (!getPreset() && NU.toAsciiDigits(input.value.trim())) || NU.adToBs(formatDateAscii(new Date())) || '2083-08-16';
       const pts = curAscii.split('-').map(Number);
-      dashCalState = { year: pts[0] || 2083, month: pts[1] || 8 };
-      renderDashCal();
+      calState = { year: pts[0] || 2083, month: pts[1] || 8 };
+      renderCal();
       popup.classList.remove('hidden');
     }
 
     if (calBtn) {
       calBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (popup.classList.contains('hidden')) openDashPopup();
+        if (popup.classList.contains('hidden')) openPopup();
         else popup.classList.add('hidden');
       });
     }
 
     if (clearBtn) {
       clearBtn.addEventListener('click', () => {
+        setPreset('');
         input.value = '';
         clearBtn.classList.add('hidden');
-        renderDashboard();
+        onFilterChange();
       });
     }
 
-    input.addEventListener('focus', () => openDashPopup());
+    input.addEventListener('focus', () => openPopup());
     input.addEventListener('input', () => {
+      setPreset('');
       const digits = NU.toAsciiDigits(input.value).replace(/\D/g, '').slice(0, 8);
       let masked = digits;
       if (digits.length > 4 && digits.length <= 6) masked = `${digits.slice(0, 4)}-${digits.slice(4)}`;
       else if (digits.length > 6) masked = `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6)}`;
       input.value = masked ? NU.toDevanagariDigits(masked) : '';
       if (clearBtn) clearBtn.classList.toggle('hidden', !input.value);
-      renderDashboard();
+      onFilterChange();
     });
 
     document.addEventListener('click', (e) => {
@@ -4934,24 +6967,461 @@
     });
   }
 
+  function setupDashBsDateFilter() {
+    setupNepaliBsFilterControl({
+      inputId: 'dashDateFilterBs',
+      calBtnId: 'dashDateFilterCalBtn',
+      clearBtnId: 'dashDateFilterClearBtn',
+      popupId: 'dashBsCalendarPopup',
+      getPreset: () => dashDatePreset,
+      setPreset: (p) => {
+        pendingUniversalPin = null;
+        dashDatePreset = p;
+      },
+      onFilterChange: renderDashboard,
+    });
+    setupNepaliBsFilterControl({
+      inputId: 'pvDateFilterBs',
+      calBtnId: 'pvDateFilterCalBtn',
+      clearBtnId: 'pvDateFilterClearBtn',
+      popupId: 'pvBsCalendarPopup',
+      getPreset: () => pvDatePreset,
+      setPreset: (p) => {
+        pendingUniversalPin = null;
+        pvDatePreset = p;
+      },
+      onFilterChange: renderPreVoterlist,
+    });
+  }
+
+  let universalSearchScope = 'all';
+  let universalSearchItems = [];
+  let universalSearchActiveIdx = 0;
+  let pendingUniversalPin = null;
+
+  function escapeRegex(str) {
+    return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function highlightUniversalText(text, tokens) {
+    const raw = String(text || '');
+    if (!raw) return '';
+    const cleanTokens = Array.isArray(tokens) ? tokens.filter((t) => t && t.length >= 1) : [];
+    if (!cleanTokens.length) return escapeHtml(raw);
+    const pattern = cleanTokens
+      .slice()
+      .sort((a, b) => b.length - a.length)
+      .map(escapeRegex)
+      .join('|');
+    if (!pattern) return escapeHtml(raw);
+    const re = new RegExp(`(${pattern})`, 'gi');
+    const parts = raw.split(re);
+    return parts.map((part, idx) => (idx % 2 === 1 ? `<mark>${escapeHtml(part)}</mark>` : escapeHtml(part))).join('');
+  }
+
+  function buildUniversalSearchDataset() {
+    const items = [];
+    const nidRecords = loadStudioRecords();
+    nidRecords.forEach((rec) => {
+      if (!rec) return;
+      const isDone = rec.status === 'submitted';
+      items.push({
+        source: 'records',
+        id: String(rec.id || ''),
+        requestNumber: String(rec.requestNumber || '').trim(),
+        nameEn: String(rec.applicantNameEn || '').trim(),
+        nameNp: String(rec.applicantNameNp || '').trim(),
+        ninNumber: '',
+        mobile: String(rec.mobilePhone || '').trim(),
+        secondaryPhone: String(rec.secondaryPhone || '').trim(),
+        citizenshipNo: String(rec.citizenshipNo || '').trim(),
+        dob: String(rec.dob || '').trim(),
+        dobLoc: String(rec.dobLoc || '').trim(),
+        office: String(rec.appointmentLocationLabel || '').trim(),
+        createdAt: getRecordCreatedAt(rec) || '',
+        updatedAt: rec.updatedAt || getRecordCreatedAt(rec) || '',
+        isDone,
+        statusLabel: isDone ? 'Submitted' : 'In Progress',
+      });
+    });
+
+    const pvRecords = Array.isArray(preVoterRecordsCache) ? preVoterRecordsCache : [];
+    pvRecords.forEach((rec) => {
+      if (!rec) return;
+      const hasNin = Boolean(String(rec.ninNumber || '').trim());
+      items.push({
+        source: 'prevoterlist',
+        id: String(rec.id || rec._id || ''),
+        requestNumber: String(rec.requestNumber || '').trim(),
+        nameEn: String(rec.applicantNameEn || '').trim(),
+        nameNp: String(rec.applicantNameNp || '').trim(),
+        ninNumber: String(rec.ninNumber || '').trim(),
+        mobile: String(rec.mobilePhone || '').trim(),
+        secondaryPhone: '',
+        citizenshipNo: String(rec.citizenshipNo || '').trim(),
+        dob: String(rec.dob || '').trim(),
+        dobLoc: String(rec.dobLoc || '').trim(),
+        office: '',
+        createdAt: rec.createdAt || rec.updatedAt || '',
+        updatedAt: rec.updatedAt || rec.createdAt || '',
+        isDone: hasNin,
+        statusLabel: hasNin ? 'NIN Updated' : 'Pending NIN',
+      });
+    });
+
+    return items;
+  }
+
+  function scoreUniversalSearchItem(item, queryRaw) {
+    const rawTrimmed = String(queryRaw || '').trim().toLowerCase();
+    const asciiTrimmed = NU.toAsciiDigits(rawTrimmed);
+    const tokens = Array.from(new Set([...rawTrimmed.split(/\s+/), ...asciiTrimmed.split(/\s+/)])).filter(Boolean);
+    const cleanAsciiTokens = asciiTrimmed.split(/\s+/).filter(Boolean);
+    const rawTokens = rawTrimmed.split(/\s+/).filter(Boolean);
+
+    if (!rawTokens.length) {
+      return { matched: true, score: item.isDone ? 10 : 30, tokens: [] };
+    }
+
+    const nameEnLower = item.nameEn.toLowerCase();
+    const nameNpLower = item.nameNp.toLowerCase();
+    const refLower = item.requestNumber.toLowerCase();
+    const ninLower = item.ninNumber.toLowerCase();
+    const ninDigits = item.ninNumber.replace(/\D/g, '');
+    const dobLocAscii = NU.toAsciiDigits(item.dobLoc).toLowerCase();
+    const ccAscii = NU.toAsciiDigits(item.citizenshipNo).toLowerCase();
+
+    const hay = [
+      nameEnLower,
+      nameNpLower,
+      refLower,
+      ninLower,
+      ninDigits,
+      item.mobile.toLowerCase(),
+      item.secondaryPhone.toLowerCase(),
+      item.citizenshipNo.toLowerCase(),
+      ccAscii,
+      item.dob.toLowerCase(),
+      item.dobLoc.toLowerCase(),
+      dobLocAscii,
+      item.office.toLowerCase(),
+      item.statusLabel.toLowerCase(),
+    ].join(' ');
+
+    // Match each raw token (or its ASCII digit equivalent) across all fields
+    for (let i = 0; i < rawTokens.length; i++) {
+      const tok = rawTokens[i];
+      const tokAscii = cleanAsciiTokens[i] || tok;
+      const tokDigits = tokAscii.replace(/\D/g, '');
+      const hit = hay.includes(tok) || hay.includes(tokAscii) || (tokDigits.length >= 3 && ninDigits.includes(tokDigits));
+      if (!hit) {
+        return { matched: false, score: 0, tokens };
+      }
+    }
+
+    let score = 20;
+    const fullQuery = cleanAsciiTokens.join(' ');
+    if (nameEnLower === fullQuery || refLower === fullQuery || ninLower === fullQuery || (ninDigits && ninDigits === fullQuery.replace(/\D/g, ''))) {
+      score += 220;
+    } else if (nameEnLower.startsWith(fullQuery) || refLower.startsWith(fullQuery) || ninLower.startsWith(fullQuery)) {
+      score += 140;
+    } else if (nameEnLower.includes(fullQuery) || nameNpLower.includes(rawTrimmed)) {
+      score += 95;
+    }
+    rawTokens.forEach((tok) => {
+      if (nameEnLower.split(/\s+/).some((w) => w.startsWith(tok))) score += 45;
+      if (refLower.includes(tok) || ninLower.includes(tok)) score += 35;
+      if (item.mobile.includes(tok)) score += 30;
+    });
+    if (!item.isDone) score += 8;
+
+    return { matched: true, score, tokens };
+  }
+
+  function renderUniversalSearchResults() {
+    const input = $('universalSearchInput');
+    const resultsEl = $('universalSearchResults');
+    const clearBtn = $('universalSearchClearBtn');
+    const matchStatus = $('universalSearchMatchStatus');
+    if (!input || !resultsEl) return;
+
+    const query = input.value || '';
+    if (clearBtn) clearBtn.classList.toggle('hidden', !query.trim());
+
+    const dataset = buildUniversalSearchDataset();
+    const allMatched = [];
+    let recMatches = 0;
+    let pvMatches = 0;
+
+    dataset.forEach((item) => {
+      const res = scoreUniversalSearchItem(item, query);
+      if (!res.matched) return;
+      if (item.source === 'records') recMatches += 1;
+      else pvMatches += 1;
+      allMatched.push({ item, score: res.score, tokens: res.tokens });
+    });
+
+    allMatched.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return String(b.item.updatedAt || '').localeCompare(String(a.item.updatedAt || ''));
+    });
+
+    if ($('usScopeAllCount')) $('usScopeAllCount').textContent = String(allMatched.length);
+    if ($('usScopeRecordsCount')) $('usScopeRecordsCount').textContent = String(recMatches);
+    if ($('usScopePvCount')) $('usScopePvCount').textContent = String(pvMatches);
+
+    const scoped = allMatched
+      .filter((entry) => universalSearchScope === 'all' || entry.item.source === universalSearchScope)
+      .slice(0, 60);
+
+    universalSearchItems = scoped.map((entry) => entry.item);
+    if (universalSearchActiveIdx >= universalSearchItems.length) {
+      universalSearchActiveIdx = Math.max(0, universalSearchItems.length - 1);
+    }
+
+    if (matchStatus) {
+      matchStatus.textContent = scoped.length === 1
+        ? '1 matching record'
+        : `${scoped.length} matching records`;
+    }
+
+    if (!scoped.length) {
+      resultsEl.classList.remove('is-split-columns');
+      resultsEl.innerHTML = query.trim()
+        ? `<div class="us-empty">No matching records found for <strong>${escapeHtml(query.trim())}</strong> in ${universalSearchScope === 'all' ? 'NID Records or Pre Voterlist' : (universalSearchScope === 'records' ? 'NID Records' : 'Pre Voterlist')}.</div>`
+        : '<div class="us-empty">Type an applicant name, Reference No., NID / NIN, mobile number, citizenship, or DOB.</div>';
+      return;
+    }
+
+    const createResultButton = (entry, flatIndex, showSourceBadge) => {
+      const { item, tokens } = entry;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.role = 'option';
+      btn.dataset.usIdx = String(flatIndex);
+      btn.className = `us-result-item ${item.source === 'prevoterlist' ? 'is-prevoter' : 'is-records'}${flatIndex === universalSearchActiveIdx ? ' is-selected' : ''}`;
+      btn.setAttribute('aria-selected', flatIndex === universalSearchActiveIdx ? 'true' : 'false');
+
+      const displayName = item.nameEn || item.nameNp || '(Unnamed)';
+      const dateStr = formatRecordDateOnly(item.updatedAt || item.createdAt);
+      const relStr = formatRelativeDaysLabel(item.updatedAt || item.createdAt);
+
+      const metaParts = [
+        item.requestNumber ? `<span class="us-result-ref">Ref ${highlightUniversalText(item.requestNumber, tokens)}</span>` : '',
+        item.ninNumber ? `<span class="us-result-ref is-nin">NIN ${highlightUniversalText(item.ninNumber, tokens)}</span>` : '',
+        item.mobile ? `<span>📱 ${highlightUniversalText(item.mobile, tokens)}</span>` : '',
+        item.dobLoc ? `<span>DOB ${highlightUniversalText(item.dobLoc, tokens)}</span>` : (item.dob ? `<span>DOB ${highlightUniversalText(item.dob, tokens)}</span>` : ''),
+        dateStr !== '—' ? `<span>${escapeHtml(dateStr)}${relStr ? ` · ${escapeHtml(relStr)}` : ''}</span>` : '',
+      ].filter(Boolean).join('');
+
+      btn.innerHTML = `
+        <div class="us-result-top">
+          <div class="us-result-title-wrap">
+            <span class="us-result-name">${highlightUniversalText(displayName, tokens)}</span>
+            ${item.nameNp && item.nameEn ? `<span class="us-result-np">${highlightUniversalText(item.nameNp, tokens)}</span>` : ''}
+          </div>
+          <div class="us-result-badges">
+            <span class="us-status-badge ${item.isDone ? 'is-done' : 'is-pending'}">${escapeHtml(item.statusLabel)}</span>
+            ${showSourceBadge ? `<span class="us-source-badge ${item.source === 'prevoterlist' ? 'is-prevoter' : 'is-records'}">${item.source === 'prevoterlist' ? 'Pre Voterlist' : 'NID Record'}</span>` : ''}
+          </div>
+        </div>
+        <div class="us-result-meta">${metaParts}</div>`;
+
+      btn.addEventListener('mouseenter', () => {
+        universalSearchActiveIdx = flatIndex;
+        resultsEl.querySelectorAll('.us-result-item').forEach((el) => {
+          const isMatch = Number(el.dataset.usIdx) === flatIndex;
+          el.classList.toggle('is-selected', isMatch);
+          el.setAttribute('aria-selected', isMatch ? 'true' : 'false');
+        });
+      });
+      btn.addEventListener('click', () => selectUniversalSearchResult(item));
+      return btn;
+    };
+
+    const recEntries = allMatched.filter((e) => e.item.source === 'records').slice(0, 35);
+    const pvEntries = allMatched.filter((e) => e.item.source === 'prevoterlist').slice(0, 35);
+    const useSplit = universalSearchScope === 'all' && recEntries.length > 0 && pvEntries.length > 0;
+
+    resultsEl.innerHTML = '';
+    if (useSplit) {
+      resultsEl.classList.add('is-split-columns');
+      const orderedEntries = [...recEntries, ...pvEntries];
+      universalSearchItems = orderedEntries.map((entry) => entry.item);
+      if (universalSearchActiveIdx >= universalSearchItems.length) {
+        universalSearchActiveIdx = Math.max(0, universalSearchItems.length - 1);
+      }
+
+      const buildColGroup = (title, totalInCol, entries, startIdx, colClass) => {
+        const col = document.createElement('div');
+        col.className = `us-col-group ${colClass}`;
+        col.innerHTML = `
+          <div class="us-col-header">
+            <span class="us-col-title">${escapeHtml(title)}</span>
+            <span class="us-col-count">${totalInCol}</span>
+          </div>`;
+        entries.forEach((entry, i) => {
+          col.appendChild(createResultButton(entry, startIdx + i, false));
+        });
+        return col;
+      };
+
+      resultsEl.appendChild(buildColGroup('NID Records', recMatches, recEntries, 0, 'is-records-col'));
+      resultsEl.appendChild(buildColGroup('Pre Voterlist', pvMatches, pvEntries, recEntries.length, 'is-prevoter-col'));
+    } else {
+      resultsEl.classList.remove('is-split-columns');
+      scoped.forEach((entry, index) => {
+        resultsEl.appendChild(createResultButton(entry, index, universalSearchScope === 'all'));
+      });
+    }
+  }
+
+  function updateUniversalSearchActiveSelection(nextIndex) {
+    if (!universalSearchItems.length) return;
+    const len = universalSearchItems.length;
+    universalSearchActiveIdx = ((nextIndex % len) + len) % len;
+    const listEl = $('universalSearchResults');
+    if (!listEl) return;
+    const items = listEl.querySelectorAll('.us-result-item');
+    items.forEach((el) => {
+      const selected = Number(el.dataset.usIdx) === universalSearchActiveIdx;
+      el.classList.toggle('is-selected', selected);
+      el.setAttribute('aria-selected', selected ? 'true' : 'false');
+      if (selected) el.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  function selectUniversalSearchResult(item) {
+    if (!item) return;
+    closeModal('universalSearchModal');
+
+    if (item.source === 'records') {
+      dashDatePreset = '';
+      if ($('dashDateFilterBs')) $('dashDateFilterBs').value = '';
+      if ($('dashDateFilterClearBtn')) $('dashDateFilterClearBtn').classList.add('hidden');
+      if ($('dashboardSearchInput')) {
+        $('dashboardSearchInput').value = item.requestNumber || item.nameEn || item.mobile || '';
+      }
+      pendingUniversalPin = item.id ? { source: 'records', id: String(item.id) } : null;
+      setWorkspaceTab('records');
+      showToast(`Filtered NID Record: ${item.nameEn || item.requestNumber || 'Selected record'}`);
+    } else {
+      pvDatePreset = '';
+      if ($('pvDateFilterBs')) $('pvDateFilterBs').value = '';
+      if ($('pvDateFilterClearBtn')) $('pvDateFilterClearBtn').classList.add('hidden');
+      pvStatusFilter = 'all';
+      document.querySelectorAll('#pvStatusTabs .dash-tab').forEach((btn) => {
+        btn.classList.toggle('active', (btn.dataset.pvFilter || 'all') === 'all');
+      });
+      if ($('pvSearchInput')) {
+        $('pvSearchInput').value = item.requestNumber || item.ninNumber || item.nameEn || item.mobile || '';
+      }
+      pendingUniversalPin = item.id ? { source: 'prevoterlist', id: String(item.id) } : null;
+      setWorkspaceTab('prevoterlist');
+      showToast(`Filtered Pre Voterlist: ${item.nameEn || item.requestNumber || 'Selected record'}`);
+    }
+  }
+
+  function openUniversalSearchModal() {
+    const modal = $('universalSearchModal');
+    const input = $('universalSearchInput');
+    if (!modal || !input) return;
+
+    universalSearchActiveIdx = 0;
+    renderUniversalSearchResults();
+    openModal('universalSearchModal');
+    setTimeout(() => {
+      input.focus();
+      input.select();
+    }, 20);
+
+    if (appAuthenticated && (!Array.isArray(preVoterRecordsCache) || !preVoterRecordsCache.length)) {
+      void loadPreVoterlistRecordsFromDb({ silent: true }).then((ok) => {
+        if (ok && !modal.classList.contains('hidden')) renderUniversalSearchResults();
+      });
+    }
+  }
+
+  function setupUniversalSearchModal() {
+    const input = $('universalSearchInput');
+    const clearBtn = $('universalSearchClearBtn');
+    const closeBtn = $('universalSearchCloseBtn');
+
+    if (closeBtn) {
+      closeBtn.addEventListener('click', () => closeModal('universalSearchModal'));
+    }
+    if (clearBtn && input) {
+      clearBtn.addEventListener('click', () => {
+        input.value = '';
+        universalSearchActiveIdx = 0;
+        renderUniversalSearchResults();
+        input.focus();
+      });
+    }
+    document.querySelectorAll('#universalSearchScopeTabs .us-scope-tab').forEach((tabBtn) => {
+      tabBtn.addEventListener('click', () => {
+        universalSearchScope = tabBtn.dataset.searchScope || 'all';
+        document.querySelectorAll('#universalSearchScopeTabs .us-scope-tab').forEach((b) => {
+          b.classList.toggle('active', (b.dataset.searchScope || 'all') === universalSearchScope);
+        });
+        universalSearchActiveIdx = 0;
+        renderUniversalSearchResults();
+        if (input) input.focus();
+      });
+    });
+    if (input) {
+      input.addEventListener('input', () => {
+        universalSearchActiveIdx = 0;
+        renderUniversalSearchResults();
+      });
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          updateUniversalSearchActiveSelection(universalSearchActiveIdx + 1);
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          updateUniversalSearchActiveSelection(universalSearchActiveIdx - 1);
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          if (universalSearchItems[universalSearchActiveIdx]) {
+            selectUniversalSearchResult(universalSearchItems[universalSearchActiveIdx]);
+          }
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          closeModal('universalSearchModal');
+        }
+      });
+    }
+  }
+
   function setupDashboard() {
     setupDashBsDateFilter();
     setupReceiptPrintModal();
+    setupPreVoterlist();
+    setupUniversalSearchModal();
     document.querySelectorAll('[data-workspace-tab]').forEach((button) => {
-      button.addEventListener('click', () => setWorkspaceTab(button.dataset.workspaceTab));
+      button.addEventListener('click', () => {
+        pendingUniversalPin = null;
+        setWorkspaceTab(button.dataset.workspaceTab);
+      });
     });
     document.querySelectorAll('[data-stat-filter]').forEach((button) => {
       button.addEventListener('click', () => {
+        pendingUniversalPin = null;
         setDashboardStatusFilter(button.dataset.statFilter || 'all');
       });
     });
     document.querySelectorAll('#dashStatusTabs .dash-tab').forEach((tabBtn) => {
       tabBtn.addEventListener('click', () => {
+        pendingUniversalPin = null;
         setDashboardStatusFilter(tabBtn.dataset.statusFilter || 'all');
       });
     });
     if ($('dashSortSelect')) {
-      $('dashSortSelect').addEventListener('change', renderDashboard);
+      $('dashSortSelect').addEventListener('change', () => {
+        pendingUniversalPin = null;
+        renderDashboard();
+      });
     }
     if ($('dashGoFormBtn')) {
       $('dashGoFormBtn').addEventListener('click', () => showDashboardView(false));
@@ -4960,8 +7430,26 @@
       $('newEnrollmentBtn').addEventListener('click', startFreshNewEnrollment);
     }
     if ($('dashboardSearchInput')) {
-      $('dashboardSearchInput').addEventListener('input', renderDashboard);
+      $('dashboardSearchInput').addEventListener('input', () => {
+        pendingUniversalPin = null;
+        renderDashboard();
+      });
     }
+    if ($('dashAnalysisCard')) {
+      $('dashAnalysisCard').addEventListener('click', () => openAnalysisModal('records'));
+    }
+    if ($('pvAnalysisCard')) {
+      $('pvAnalysisCard').addEventListener('click', () => openAnalysisModal('prevoterlist'));
+    }
+    document.querySelectorAll('#analysisSourceTabs .analysis-source-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeAnalysisSource = btn.dataset.analysisSource || 'records';
+        document.querySelectorAll('#analysisSourceTabs .analysis-source-tab').forEach((b) => {
+          b.classList.toggle('active', (b.dataset.analysisSource || 'records') === activeAnalysisSource);
+        });
+        renderAnalysisModal();
+      });
+    });
     if ($('resetColumnsBtn')) {
       $('resetColumnsBtn').addEventListener('click', async () => {
         uiPrefs.tableColumns = [...DEFAULT_TABLE_COLUMNS];
@@ -4973,6 +7461,25 @@
         if (!saved) showToast('Default columns saved locally; database sync failed.');
       });
     }
+    if ($('resetAdminActionButtonsBtn')) {
+      $('resetAdminActionButtonsBtn').addEventListener('click', () => {
+        void persistAdminActionButtons(DEFAULT_ACTION_BUTTONS);
+      });
+    }
+    document.querySelectorAll('[data-admin-btn-group]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const group = btn.dataset.adminBtnGroup;
+        const showAll = btn.dataset.adminBtnAll === '1';
+        const next = normalizeActionButtons(uiPrefs.actionButtons);
+        const defs = group === 'records' ? RECORD_ACTION_BUTTONS : PREVOTER_ACTION_BUTTONS;
+        if (next[group]) {
+          defs.forEach(({ key }) => {
+            next[group][key] = showAll;
+          });
+          void persistAdminActionButtons(next);
+        }
+      });
+    });
     if ($('smoothStepScrollToggle')) {
       $('smoothStepScrollToggle').addEventListener('change', (event) => {
         void saveSmoothStepScrollPreference(event.target.checked);
@@ -5040,12 +7547,28 @@
     });
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
+      if ($('universalSearchModal') && !$('universalSearchModal').classList.contains('hidden')) {
+        closeModal('universalSearchModal');
+        return;
+      }
+      if ($('shortcutsInfoModal') && !$('shortcutsInfoModal').classList.contains('hidden')) {
+        closeModal('shortcutsInfoModal');
+        return;
+      }
+      if ($('analysisModal') && !$('analysisModal').classList.contains('hidden')) {
+        closeModal('analysisModal');
+        return;
+      }
       if (!$('appDialog').classList.contains('hidden') && !$('appDialogCancel').classList.contains('hidden')) {
         closeAppDialog(false);
       } else {
         $('recordDetailsModal').classList.add('hidden');
+        if ($('preVoterlistModal')) $('preVoterlistModal').classList.add('hidden');
       }
     });
+    if ($('shortcutsInfoBtn')) {
+      $('shortcutsInfoBtn').addEventListener('click', () => openModal('shortcutsInfoModal'));
+    }
     if ($('recheckSessionBtn')) {
       $('recheckSessionBtn').addEventListener('click', async () => {
         const ok = await checkPortalSessionAlive({ openDashboardIfAlive: false });
@@ -5108,29 +7631,17 @@
   function setupDraftAndModals() {
     setupOtpModal();
     setupDashboard();
-    $('homeNavBtn').addEventListener('click', () => {
-      previewMode = false;
-      formStarted = false;
-      $('regForm').classList.remove('is-preview-mode');
-      $('preview').classList.remove('active');
-      $('preview').hidden = true;
-      setWorkspaceTab('form');
-      goToStep(0);
-    });
-    const stickyFooter = $('appStickyFooter');
-    const updateStickyFooterSpace = () => {
-      if (stickyFooter) {
-        document.documentElement.style.setProperty(
-          '--app-sticky-footer-height',
-          `${Math.ceil(stickyFooter.getBoundingClientRect().height)}px`
-        );
-      }
-    };
-    if (stickyFooter && typeof ResizeObserver !== 'undefined') {
-      new ResizeObserver(updateStickyFooterSpace).observe(stickyFooter);
+    if ($('homeNavBtn')) {
+      $('homeNavBtn').addEventListener('click', () => {
+        previewMode = false;
+        formStarted = false;
+        $('regForm').classList.remove('is-preview-mode');
+        $('preview').classList.remove('active');
+        $('preview').hidden = true;
+        setWorkspaceTab('form');
+        goToStep(0);
+      });
     }
-    window.addEventListener('resize', updateStickyFooterSpace);
-    updateStickyFooterSpace();
     $('saveDraftBtn').addEventListener('click', async () => {
       const saved = await saveDraft();
       if (!saved) return;
@@ -5141,37 +7652,54 @@
     if ($('refreshFormBtn')) {
       $('refreshFormBtn').addEventListener('click', () => clearAllFormFields(false));
     }
-    if ($('fillDummyBtn')) {
-      $('fillDummyBtn').addEventListener('click', fillDummyData);
+    if ($('closeFormBtn')) {
+      $('closeFormBtn').addEventListener('click', () => {
+        previewMode = false;
+        formStarted = false;
+        editingContext = null;
+        persistEditingContext();
+        $('regForm').classList.remove('is-preview-mode');
+        $('preview').classList.remove('active');
+        $('preview').hidden = true;
+        clearAllFormFields(false, false);
+        setWorkspaceTab('form');
+        showToast('Form closed.');
+      });
     }
 
     // Clear invalid state immediately when user edits a field
     $('regForm').addEventListener('input', (e) => {
+      if (e.target.id === 'dobLoc' || e.target.id === 'dob' || e.target.id === 'ccIssuingDateLoc') {
+        if (e.target.classList.contains('is-invalid')) {
+          const msg = e.target.closest('.field-group')?.querySelector('.field-error')?.textContent || '';
+          if (msg !== UNDER_16_ERROR_MSG && msg !== UNDER_16_CC_ISSUE_MSG) clearFieldError(e.target);
+        }
+        updateApplicantAgeValidation();
+        return;
+      }
       if (e.target.classList.contains('is-invalid')) {
         clearFieldError(e.target);
       }
     });
     $('regForm').addEventListener('focusin', (event) => {
       const field = event.target;
-      if (!(field instanceof HTMLElement) || field.closest('.hidden')) return;
+      const regForm = $('regForm');
+      if (!regForm || !(field instanceof HTMLElement) || field.closest('.hidden')) return;
       requestAnimationFrame(() => {
-        const footer = $('appStickyFooter');
-        const header = document.querySelector('.workspace-topbar');
+        const containerRect = regForm.getBoundingClientRect();
         const fieldRect = field.getBoundingClientRect();
-        const footerTop = footer ? footer.getBoundingClientRect().top : window.innerHeight;
-        const headerBottom = header ? header.getBoundingClientRect().bottom : 0;
         const bottomGap = 18;
         const topGap = 14;
         let scrollDelta = 0;
 
-        if (fieldRect.bottom > footerTop - bottomGap) {
-          scrollDelta = fieldRect.bottom - footerTop + bottomGap;
-        } else if (fieldRect.top < headerBottom + topGap) {
-          scrollDelta = fieldRect.top - headerBottom - topGap;
+        if (fieldRect.bottom > containerRect.bottom - bottomGap) {
+          scrollDelta = fieldRect.bottom - containerRect.bottom + bottomGap;
+        } else if (fieldRect.top < containerRect.top + topGap) {
+          scrollDelta = fieldRect.top - containerRect.top - topGap;
         }
 
         if (scrollDelta) {
-          window.scrollBy({
+          regForm.scrollBy({
             top: scrollDelta,
             behavior: uiPrefs.smoothStepScroll ? 'smooth' : 'auto'
           });
@@ -5181,8 +7709,12 @@
     document.addEventListener('keydown', (e) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const key = e.key.toLowerCase();
-      if (key === 'r') {
+      if (key === 'f' && e.shiftKey) {
         e.preventDefault();
+        openUniversalSearchModal();
+      } else if (key === 'r') {
+        e.preventDefault();
+        pendingUniversalPin = null;
         void handleFormResetAndSync();
       } else if (key === 'f') {
         e.preventDefault();
