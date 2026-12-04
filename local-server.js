@@ -1,26 +1,12 @@
 'use strict';
 
-// Local development server; Vercel deploys the api/ handlers independently.
+// Local development server & Vercel Node entrypoint; routes all /api/* via lib/api-router.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
 const { applyCors } = require('./lib/donidcr-client');
-
-const otpSendHandler = require('./api/otp/send');
-const otpVerifyHandler = require('./api/otp/verify');
-const otpResetHandler = require('./api/otp/reset');
-const sessionCheckHandler = require('./api/session/check');
-const sessionImportHandler = require('./api/session/import');
-const formNewHandler = require('./api/form/new');
-const slotsHandler = require('./api/appointment/slots');
-const submitHandler = require('./api/submit');
-const dbRecordsHandler = require('./api/db/records');
-const dbPrefsHandler = require('./api/db/prefs');
-const adminAuthHandler = require('./api/admin/auth');
-const adminDevicesHandler = require('./api/admin/devices');
-const authHandler = require('./api/auth');
-const devicesHandler = require('./api/devices');
+const { dispatchApiRequest, resolveRequestPathname } = require('./lib/api-router');
 
 const ROOT_DIR = __dirname;
 
@@ -44,23 +30,6 @@ const MIME_TYPES = {
   '.jpeg': 'image/jpeg',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
-};
-
-const API_ROUTES = {
-  '/api/otp/send': otpSendHandler,
-  '/api/otp/verify': otpVerifyHandler,
-  '/api/otp/reset': otpResetHandler,
-  '/api/session/check': sessionCheckHandler,
-  '/api/session/import': sessionImportHandler,
-  '/api/form/new': formNewHandler,
-  '/api/appointment/slots': slotsHandler,
-  '/api/submit': submitHandler,
-  '/api/db/records': dbRecordsHandler,
-  '/api/db/prefs': dbPrefsHandler,
-  '/api/admin/auth': adminAuthHandler,
-  '/api/admin/devices': adminDevicesHandler,
-  '/api/auth': authHandler,
-  '/api/devices': devicesHandler,
 };
 
 function serveStatic(req, res, pathname) {
@@ -108,24 +77,14 @@ function serveStatic(req, res, pathname) {
 
 async function handleRequest(req, res) {
   if (applyCors(req, res)) return;
-  let pathname = '/';
-  try {
-    const reqUrl = new URL(req.url || '/', 'http://localhost');
-    pathname = reqUrl.pathname;
-  } catch {
-    pathname = '/';
-  }
+  const pathname = resolveRequestPathname(req);
 
-  const apiHandler = API_ROUTES[pathname];
-  if (apiHandler) {
-    try {
-      await apiHandler(req, res);
-    } catch (err) {
-      if (!res.headersSent) {
-        res.statusCode = 500;
-        res.setHeader('Content-Type', 'application/json; charset=utf-8');
-        res.end(JSON.stringify({ ok: false, error: err.message || 'Server error' }));
-      }
+  if (pathname.startsWith('/api/') || pathname === '/api') {
+    const handled = await dispatchApiRequest(req, res, pathname);
+    if (!handled && !res.headersSent) {
+      res.statusCode = 404;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify({ ok: false, error: `API route not found: ${pathname}` }));
     }
     return;
   }
