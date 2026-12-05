@@ -1,7 +1,7 @@
 'use strict';
 
 const { applyCors, readJsonBody, sendJson } = require('../lib/donidcr-client');
-const { getCurrentDeviceInfo, requireAppLogin } = require('../lib/admin-auth');
+const { getCurrentDeviceInfo, requireAppLogin, verifyLoginPassword } = require('../lib/admin-auth');
 const {
   getPreVoterRecordById,
   getPreVoterRecordByRequestNumber,
@@ -321,18 +321,21 @@ async function handlePreVoterlist(req, res) {
   if (req.method === 'DELETE') {
     const reqUrl = new URL(req.url || '/', 'http://localhost');
     let id = (reqUrl.searchParams.get('id') || '').trim();
-    if (!id) {
-      try {
-        const body = await readJsonBody(req);
-        id = String((body && (body.id || body._id)) || '').trim();
-      } catch {
-        id = '';
-      }
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
     }
+    if (!id) id = String((body && (body.id || body._id)) || '').trim();
     if (!id) {
       return sendJson(res, 400, { ok: false, error: 'Pre-voterlist record id is required.' });
     }
     try {
+      const passwordCheck = await verifyLoginPassword(String((body && body.password) || ''));
+      if (!passwordCheck.ok) {
+        return sendJson(res, passwordCheck.status, passwordCheck);
+      }
       await deletePreVoterRecordFromDb(id);
       return sendJson(res, 200, { ok: true, id });
     } catch (err) {

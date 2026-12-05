@@ -7,7 +7,7 @@ const {
   upsertRecordToDb,
   deleteRecordFromDb,
 } = require('../../lib/mongo');
-const { getCurrentDeviceInfo, requireAppLogin } = require('../../lib/admin-auth');
+const { getCurrentDeviceInfo, requireAppLogin, verifyLoginPassword } = require('../../lib/admin-auth');
 
 module.exports = async function handler(req, res) {
   if (applyCors(req, res)) return;
@@ -87,18 +87,21 @@ module.exports = async function handler(req, res) {
   if (req.method === 'DELETE') {
     const reqUrl = new URL(req.url, 'http://localhost');
     let id = (reqUrl.searchParams.get('id') || '').trim();
-    if (!id) {
-      try {
-        const body = await readJsonBody(req);
-        id = String((body && body.id) || '').trim();
-      } catch {
-        id = '';
-      }
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
     }
+    if (!id) id = String((body && body.id) || '').trim();
     if (!id) {
       return sendJson(res, 400, { ok: false, error: 'Record id is required.' });
     }
     try {
+      const passwordCheck = await verifyLoginPassword(String((body && body.password) || ''));
+      if (!passwordCheck.ok) {
+        return sendJson(res, passwordCheck.status, passwordCheck);
+      }
       const deleted = await deleteRecordFromDb(id);
       return sendJson(res, 200, { ok: true, dbDeleted: deleted, id });
     } catch (err) {

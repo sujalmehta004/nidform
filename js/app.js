@@ -68,6 +68,7 @@
   let formStarted = false;
   let appDialogResolve = null;
   let appDialogRequiredText = '';
+  let appDialogRequiresPassword = false;
   let activeRecordDetails = null;
   let activeRecordDetailsSource = 'records';
   let triggerAppointmentAutoSearch = null;
@@ -230,12 +231,14 @@
         if (pendingRecordWrites.get(id) === write) pendingRecordWrites.delete(id);
       }
     },
-    async deleteRecordFromDb(id) {
+    async deleteRecordFromDb(id, password) {
       if (!id) return false;
       const pendingWrite = pendingRecordWrites.get(String(id));
       if (pendingWrite) await pendingWrite.catch(() => {});
       const resp = await fetch(`/api/db/records?id=${encodeURIComponent(id)}`, {
-        method: 'DELETE'
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password })
       });
       const data = await resp.json();
       if (!resp.ok || !data.ok || !data.dbDeleted) {
@@ -629,7 +632,8 @@
     confirmLabel = 'OK',
     cancelLabel = '',
     tone = 'info',
-    requireText = ''
+    requireText = '',
+    requirePassword = false
   } = {}) {
     const modal = $('appDialog');
     const confirmButton = $('appDialogConfirm');
@@ -641,19 +645,34 @@
     cancelButton.textContent = cancelLabel || 'Cancel';
     cancelButton.classList.toggle('hidden', !cancelLabel);
     appDialogRequiredText = String(requireText || '').toUpperCase();
+    appDialogRequiresPassword = Boolean(requirePassword);
     const verification = $('appDialogVerification');
     const verificationInput = $('appDialogVerificationInput');
+    const hasVerification = Boolean(appDialogRequiredText || appDialogRequiresPassword);
     if (verification && verificationInput) {
-      verification.classList.toggle('hidden', !appDialogRequiredText);
+      verification.classList.toggle('hidden', !hasVerification);
       verificationInput.value = '';
-      verificationInput.placeholder = appDialogRequiredText;
-      confirmButton.disabled = Boolean(appDialogRequiredText);
-      if (appDialogRequiredText) {
+      verificationInput.type = appDialogRequiresPassword ? 'password' : 'text';
+      verificationInput.autocomplete = appDialogRequiresPassword ? 'current-password' : 'off';
+      verificationInput.placeholder = appDialogRequiresPassword ? 'Workspace password' : appDialogRequiredText;
+      verificationInput.setAttribute(
+        'aria-label',
+        appDialogRequiresPassword ? 'Workspace password' : 'Type DELETE to confirm'
+      );
+      $('appDialogVerificationLabel').textContent = appDialogRequiresPassword
+        ? 'Enter your workspace password to confirm'
+        : 'Type DELETE to confirm';
+      confirmButton.disabled = hasVerification;
+      if (hasVerification) {
         verificationInput.oninput = () => {
-          const cursor = verificationInput.selectionStart;
-          verificationInput.value = verificationInput.value.toUpperCase();
-          verificationInput.setSelectionRange(cursor, cursor);
-          confirmButton.disabled = verificationInput.value !== appDialogRequiredText;
+          if (appDialogRequiresPassword) {
+            confirmButton.disabled = verificationInput.value.length === 0;
+          } else {
+            const cursor = verificationInput.selectionStart;
+            verificationInput.value = verificationInput.value.toUpperCase();
+            verificationInput.setSelectionRange(cursor, cursor);
+            confirmButton.disabled = verificationInput.value !== appDialogRequiredText;
+          }
         };
       } else {
         verificationInput.oninput = null;
@@ -665,7 +684,7 @@
 
     return new Promise((resolve) => {
       appDialogResolve = resolve;
-      (appDialogRequiredText ? verificationInput : confirmButton).focus();
+      (hasVerification ? verificationInput : confirmButton).focus();
     });
   }
 
@@ -673,11 +692,46 @@
     if (confirmed && appDialogRequiredText && $('appDialogVerificationInput').value !== appDialogRequiredText) {
       return;
     }
+    if (confirmed && appDialogRequiresPassword && !$('appDialogVerificationInput').value) return;
     $('appDialog').classList.add('hidden');
     appDialogRequiredText = '';
+    const password = appDialogRequiresPassword ? $('appDialogVerificationInput').value : '';
+    appDialogRequiresPassword = false;
+    $('appDialogVerificationInput').value = '';
+    $('appDialogVerificationInput').type = 'text';
     const resolve = appDialogResolve;
     appDialogResolve = null;
-    if (resolve) resolve(confirmed);
+    if (resolve) resolve(confirmed && password ? password : confirmed);
+  }
+
+  async function verifyWorkspacePassword(password) {
+    const response = await fetch('/api/auth', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'verify-login-password', password })
+    });
+    let result;
+    try {
+      result = await response.json();
+    } catch {
+      throw new Error(`Workspace authentication returned an invalid response (HTTP ${response.status}).`);
+    }
+    if (!response.ok || !result.ok) {
+      throw new Error(result.error || `Workspace authentication failed (HTTP ${response.status}).`);
+    }
+  }
+
+  async function confirmDeleteWithPassword(dialogOptions) {
+    const password = await showAppDialog({ ...dialogOptions, requirePassword: true });
+    if (!password) return '';
+    try {
+      await verifyWorkspacePassword(password);
+      return password;
+    } catch (error) {
+      showToast(`Could not verify workspace password: ${error.message}`);
+      return '';
+    }
   }
 
   function populateSelect(selectEl, items, placeholder, extraTop = []) {
@@ -6273,18 +6327,17 @@
 
       tr.querySelector('.dash-delete-btn')?.addEventListener('click', async (event) => {
         const button = event.currentTarget;
-        const confirmed = await showAppDialog({
+        const password = await confirmDeleteWithPassword({
           title: 'Delete this record?',
           message: `Permanently remove ${fullName} (${rec.requestNumber})? This cannot be undone.`,
           confirmLabel: 'Delete permanently',
           cancelLabel: 'Keep record',
-          tone: 'danger',
-          requireText: 'DELETE'
+          tone: 'danger'
         });
-        if (!confirmed) return;
+        if (!password) return;
         button.disabled = true;
         try {
-          await StudioStorageAdapter.deleteRecordFromDb(rec.id);
+          await StudioStorageAdapter.deleteRecordFromDb(rec.id, password);
           const next = loadStudioRecords().filter((record) => record.id !== rec.id);
           saveStudioRecords(next);
           if (editingContext && editingContext.sourceId === rec.id) {
@@ -6349,22 +6402,21 @@
     const records = loadStudioRecords();
     const targets = records.filter((record) => selectedRecordIds.has(String(record.id)));
     if (!targets.length) return;
-    const confirmed = await showAppDialog({
+    const password = await confirmDeleteWithPassword({
       title: `Delete ${targets.length} selected records?`,
       message: 'These records will be permanently removed from the database and this device.',
       confirmLabel: `Delete ${targets.length} records`,
       cancelLabel: 'Keep records',
-      tone: 'danger',
-      requireText: 'DELETE'
+      tone: 'danger'
     });
-    if (!confirmed) return;
+    if (!password) return;
 
     const failedIds = new Set();
     const deletedIds = new Set();
     let deletedCount = 0;
     for (const record of targets) {
       try {
-        await StudioStorageAdapter.deleteRecordFromDb(record.id);
+        await StudioStorageAdapter.deleteRecordFromDb(record.id, password);
         selectedRecordIds.delete(String(record.id));
         deletedIds.add(String(record.id));
         deletedCount++;
@@ -6632,20 +6684,21 @@
   async function deletePreVoterlistRecord(rec, buttonEl) {
     if (!rec || !rec.id) return;
     const fullName = rec.applicantNameEn || rec.applicantNameNp || '(Unnamed)';
-    const confirmed = await showAppDialog({
+    const password = await confirmDeleteWithPassword({
       title: 'Delete this Pre-Voterlist record?',
       message: `Permanently remove ${fullName} (Ref ${rec.requestNumber || '—'}) from Pre Voterlist? Its dynamic QR link will stop working. This cannot be undone.`,
       confirmLabel: 'Delete permanently',
       cancelLabel: 'Keep record',
-      tone: 'danger',
-      requireText: 'DELETE'
+      tone: 'danger'
     });
-    if (!confirmed) return;
+    if (!password) return;
 
     if (buttonEl) buttonEl.disabled = true;
     try {
       const resp = await apiFetch(`/api/prevoterlist?id=${encodeURIComponent(rec.id)}`, {
         method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password })
       });
       const data = await resp.json();
       if (!resp.ok || !data.ok) {
