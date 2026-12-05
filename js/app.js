@@ -103,7 +103,7 @@
     analysisSnapshotCache = { signature: '', data: null };
   }
   let preVoterRecordsCache = loadPreVoterCacheFromStorage();
-  let pvStatusFilter = 'all';
+  let pvStatusFilter = 'pending_nin';
   let activePreVoterRecord = null;
 
   // Database-ready persistence adapter (backed by localStorage; swap methods to API calls when DB is added)

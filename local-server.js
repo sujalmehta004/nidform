@@ -14,6 +14,8 @@ const ROOT_DIR = __dirname;
 const STATIC_ASSETS = {
   '/': path.join(ROOT_DIR, 'index.html'),
   '/index.html': path.join(ROOT_DIR, 'index.html'),
+  '/manifest.webmanifest': path.join(ROOT_DIR, 'manifest.webmanifest'),
+  '/app-icon.svg': path.join(ROOT_DIR, 'app-icon.svg'),
   '/css/styles.css': path.join(ROOT_DIR, 'css', 'styles.css'),
   '/js/app.js': path.join(ROOT_DIR, 'js', 'app.js'),
   '/js/data.js': path.join(ROOT_DIR, 'js', 'data.js'),
@@ -25,6 +27,7 @@ const MIME_TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',

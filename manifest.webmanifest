@@ -1,0 +1,18 @@
+{
+  "name": "NIN WORKSPACE | INTERNATIONAL DIGITAL PHOTO STUDIO",
+  "short_name": "NIN WORKSPACE",
+  "description": "NIN WORKSPACE | INTERNATIONAL DIGITAL PHOTO STUDIO",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#eef2f7",
+  "theme_color": "#0f766e",
+  "icons": [
+    {
+      "src": "/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
