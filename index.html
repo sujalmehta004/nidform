@@ -1828,10 +1828,23 @@
       <div class="custom-dialog-mark" aria-hidden="true">!</div>
       <div class="custom-dialog-copy">
         <h2 id="appDialogTitle">Please confirm</h2><p id="appDialogMessage"></p>
-        <label id="appDialogVerification" class="custom-dialog-verification hidden" for="appDialogVerificationInput">
-          <span id="appDialogVerificationLabel">Type DELETE to confirm</span>
-          <input id="appDialogVerificationInput" type="text" class="form-control" autocomplete="off" aria-label="Type DELETE to confirm" />
-        </label>
+        <div id="appDialogVerification" class="custom-dialog-verification hidden">
+          <label id="appDialogVerificationLabel" for="appDialogVerificationInput">Type DELETE to confirm</label>
+          <div class="custom-dialog-password-wrap">
+            <input id="appDialogVerificationInput" type="text" class="form-control" autocomplete="off" autocapitalize="off" aria-label="Type DELETE to confirm" />
+            <button type="button" id="appDialogPasswordToggle" class="custom-dialog-password-toggle hidden"
+              aria-label="Show password" aria-pressed="false" title="Show password">
+              <svg class="icon-eye-show" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+              <svg class="icon-eye-hide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8" />
+                <path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a15.7 15.7 0 0 1-3.1 3.9M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7a10.7 10.7 0 0 0 4.1-.8" />
+              </svg>
+            </button>
+          </div>
+        </div>
       </div>
       <div class="custom-dialog-actions">
         <button type="button" class="btn-secondary hidden" id="appDialogCancel">Cancel</button>

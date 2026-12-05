@@ -242,7 +242,9 @@
       });
       const data = await resp.json();
       if (!resp.ok || !data.ok || !data.dbDeleted) {
-        throw new Error(data.error || 'Database did not remove this record.');
+        const error = new Error(data.error || 'Database did not remove this record.');
+        error.status = resp.status;
+        throw error;
       }
       return true;
     },
@@ -648,6 +650,7 @@
     appDialogRequiresPassword = Boolean(requirePassword);
     const verification = $('appDialogVerification');
     const verificationInput = $('appDialogVerificationInput');
+    const passwordToggle = $('appDialogPasswordToggle');
     const hasVerification = Boolean(appDialogRequiredText || appDialogRequiresPassword);
     if (verification && verificationInput) {
       verification.classList.toggle('hidden', !hasVerification);
@@ -662,6 +665,12 @@
       $('appDialogVerificationLabel').textContent = appDialogRequiresPassword
         ? 'Enter your workspace password to confirm'
         : 'Type DELETE to confirm';
+      if (passwordToggle) {
+        passwordToggle.classList.toggle('hidden', !appDialogRequiresPassword);
+        passwordToggle.classList.remove('is-visible');
+        passwordToggle.setAttribute('aria-label', 'Show password');
+        passwordToggle.setAttribute('aria-pressed', 'false');
+      }
       confirmButton.disabled = hasVerification;
       if (hasVerification) {
         verificationInput.oninput = () => {
@@ -699,39 +708,19 @@
     appDialogRequiresPassword = false;
     $('appDialogVerificationInput').value = '';
     $('appDialogVerificationInput').type = 'text';
+    $('appDialogPasswordToggle').classList.add('hidden');
+    $('appDialogPasswordToggle').classList.remove('is-visible');
+    $('appDialogPasswordToggle').setAttribute('aria-label', 'Show password');
+    $('appDialogPasswordToggle').setAttribute('aria-pressed', 'false');
+    $('appDialogPasswordToggle').title = 'Show password';
+    $('appDialogVerificationInput').autocomplete = 'off';
     const resolve = appDialogResolve;
     appDialogResolve = null;
     if (resolve) resolve(confirmed && password ? password : confirmed);
   }
 
-  async function verifyWorkspacePassword(password) {
-    const response = await fetch('/api/auth', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'verify-login-password', password })
-    });
-    let result;
-    try {
-      result = await response.json();
-    } catch {
-      throw new Error(`Workspace authentication returned an invalid response (HTTP ${response.status}).`);
-    }
-    if (!response.ok || !result.ok) {
-      throw new Error(result.error || `Workspace authentication failed (HTTP ${response.status}).`);
-    }
-  }
-
-  async function confirmDeleteWithPassword(dialogOptions) {
-    const password = await showAppDialog({ ...dialogOptions, requirePassword: true });
-    if (!password) return '';
-    try {
-      await verifyWorkspacePassword(password);
-      return password;
-    } catch (error) {
-      showToast(`Could not verify workspace password: ${error.message}`);
-      return '';
-    }
+  function confirmDeleteWithPassword(dialogOptions) {
+    return showAppDialog({ ...dialogOptions, requirePassword: true });
   }
 
   function populateSelect(selectEl, items, placeholder, extraTop = []) {
@@ -6423,6 +6412,7 @@
       } catch (error) {
         failedIds.add(String(record.id));
         showToast(`Could not delete ${record.requestNumber}: ${error.message}`);
+        if (error.status === 401) break;
       }
     }
     saveStudioRecords(loadStudioRecords().filter((record) => !deletedIds.has(String(record.id))));
@@ -8232,6 +8222,17 @@
     }
     $('appDialogConfirm').addEventListener('click', () => closeAppDialog(true));
     $('appDialogCancel').addEventListener('click', () => closeAppDialog(false));
+    $('appDialogPasswordToggle').addEventListener('click', () => {
+      const input = $('appDialogVerificationInput');
+      const toggle = $('appDialogPasswordToggle');
+      const showPassword = input.type === 'password';
+      input.type = showPassword ? 'text' : 'password';
+      toggle.classList.toggle('is-visible', showPassword);
+      toggle.setAttribute('aria-label', showPassword ? 'Hide password' : 'Show password');
+      toggle.setAttribute('aria-pressed', String(showPassword));
+      toggle.title = showPassword ? 'Hide password' : 'Show password';
+      input.focus();
+    });
     $('appDialogVerificationInput').addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && !$('appDialogConfirm').disabled) {
         event.preventDefault();

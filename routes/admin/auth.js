@@ -4,7 +4,6 @@ const { applyCors, readJsonBody, sendJson } = require('../../lib/donidcr-client'
 const {
   getLoginStatus,
   login,
-  verifyLoginPassword,
   getAuthContext,
   unlockSettings,
   changeLoginPassword,
@@ -34,13 +33,6 @@ module.exports = async function handler(req, res) {
   try {
     if (action === 'login') {
       const result = await login(req, res, String(body.password || ''));
-      return sendJson(res, result.ok ? 200 : result.status, result);
-    }
-    if (action === 'verify-login-password') {
-      if (!(await getAuthContext(req))) {
-        return sendJson(res, 401, { ok: false, error: 'Your workspace session has expired. Sign in again.' });
-      }
-      const result = await verifyLoginPassword(String(body.password || ''));
       return sendJson(res, result.ok ? 200 : result.status, result);
     }
     if (action === 'logout') {

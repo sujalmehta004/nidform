@@ -4692,9 +4692,48 @@ body.is-records-view {
   font-size: 11px;
 }
 
+.custom-dialog-password-wrap {
+  position: relative;
+}
+
 .custom-dialog-verification input {
   min-height: 40px;
-  text-transform: uppercase;
+  padding-right: 44px;
+  text-transform: none;
+}
+
+.custom-dialog-password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  padding: 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #687875;
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.custom-dialog-password-toggle:hover {
+  background: #eef2f7;
+  color: #0f766e;
+}
+
+.custom-dialog-password-toggle svg {
+  width: 18px;
+  height: 18px;
+}
+
+.custom-dialog-password-toggle .icon-eye-hide,
+.custom-dialog-password-toggle.is-visible .icon-eye-show {
+  display: none;
+}
+
+.custom-dialog-password-toggle.is-visible .icon-eye-hide {
+  display: block;
 }
 
 .custom-dialog-actions button:disabled {
