@@ -355,7 +355,7 @@
             </div>
           </section>
           <section class="admin-control-section">
-            <div class="admin-devices-heading"><div><h3>Signed-in devices</h3><p>Revoke access for any device. Password changes end every session.</p></div><button type="button" class="btn-secondary btn-sm" id="refreshAdminDevicesBtn">Refresh devices</button></div>
+            <div class="admin-devices-heading"><div><h3>Signed-in devices</h3><p>Rename a device or revoke its access. Password changes end every session.</p></div><button type="button" class="btn-secondary btn-sm" id="refreshAdminDevicesBtn">Refresh devices</button></div>
             <div id="adminDevicesList" class="admin-devices-list"></div>
           </section>
         </div>
@@ -651,11 +651,11 @@
                 <span class="sim-ownership-title">SIM ownership</span>
                 <div class="sim-ownership-options">
                   <label class="sim-ownership-option">
-                    <input type="checkbox" id="simOwnedByMe" checked />
+                    <input type="checkbox" id="simOwnedByMe" tabindex="-1" checked />
                     <span>SIM owned by me</span>
                   </label>
                   <label class="sim-ownership-option">
-                    <input type="checkbox" id="simNotOwnedByMe" />
+                    <input type="checkbox" id="simNotOwnedByMe" tabindex="-1" />
                     <span>SIM not owned by me</span>
                   </label>
                 </div>
@@ -1932,6 +1932,15 @@
                 </div>
               </div>
             </form>
+            <section class="record-detail-section pv-history-panel">
+              <div class="record-detail-section-heading">
+                <div>
+                  <span class="settings-eyebrow">ACTIVITY LOG</span>
+                  <h3>Record updates</h3>
+                </div>
+              </div>
+              <div id="pvModalHistory" class="pv-history-wrap"></div>
+            </section>
           </div>
 
         </div>

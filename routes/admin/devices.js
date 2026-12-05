@@ -1,13 +1,28 @@
 'use strict';
 
 const { applyCors, readJsonBody, sendJson } = require('../../lib/donidcr-client');
-const { listDevices, revokeDevice } = require('../../lib/admin-auth');
+const { listDevices, renameDevice, revokeDevice } = require('../../lib/admin-auth');
 
 module.exports = async function handler(req, res) {
   if (applyCors(req, res)) return;
   try {
     if (req.method === 'GET') {
       const result = await listDevices(req);
+      return sendJson(res, result.ok ? 200 : result.status, result);
+    }
+    if (req.method === 'PATCH') {
+      let body;
+      try {
+        body = await readJsonBody(req);
+      } catch (error) {
+        return sendJson(res, 400, { ok: false, error: error.message });
+      }
+      const payload = body && typeof body === 'object' ? body : {};
+      const result = await renameDevice(
+        req,
+        String(payload.deviceId || ''),
+        String(payload.deviceName || '')
+      );
       return sendJson(res, result.ok ? 200 : result.status, result);
     }
     if (req.method === 'DELETE') {

@@ -7015,6 +7015,7 @@ body:not(.is-records-view) .main-content {
 .records-theme .record-actions-cell .dash-receipt-btn,
 .records-theme .record-actions-cell .dash-prevoter-btn,
 .records-theme .record-actions-cell .dash-delete-btn,
+.prevoterlist-theme .record-actions-cell .pv-view-btn,
 .prevoterlist-theme .record-actions-cell .pv-open-btn,
 .prevoterlist-theme .record-actions-cell .pv-visit-qr-btn,
 .prevoterlist-theme .record-actions-cell .pv-print-btn,
@@ -7554,6 +7555,7 @@ body.is-records-view .dashboard-view {
 }
 
 .prevoterlist-theme .record-actions-cell .pv-open-btn:hover,
+.prevoterlist-theme .record-actions-cell .pv-view-btn:hover,
 .prevoterlist-theme .record-actions-cell .pv-visit-qr-btn:hover,
 .prevoterlist-theme .record-actions-cell .pv-print-btn:hover {
   border-color: #9dc9bf;
@@ -8703,10 +8705,7 @@ body.is-records-view .dashboard-view {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px 16px;
-  padding: 8px 12px;
-  border: 1.5px solid #cbd5e1;
-  border-radius: 9px;
-  background: #fff;
+  padding: 0;
 }
 
 .sim-ownership-option {
@@ -8737,5 +8736,598 @@ body.is-records-view .dashboard-view {
 @media (max-width: 600px) {
   #regForm .field-pair.mobile-sim-row {
     grid-template-columns: 1fr;
+  }
+}
+
+#recordDetailsModal:not(.hidden) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 16px;
+  background: rgba(15, 23, 42, .62);
+  backdrop-filter: blur(8px);
+}
+
+#recordDetailsModal .record-details-card {
+  width: min(1500px, calc(100vw - 32px));
+  height: min(900px, calc(100dvh - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  border: 1px solid rgba(255, 255, 255, .7);
+  border-radius: 22px;
+  background: #f4f7fb;
+  box-shadow: 0 32px 100px rgba(2, 8, 23, .36);
+}
+
+#recordDetailsModal .record-details-heading {
+  flex: 0 0 auto;
+  align-items: center;
+  padding: 20px 28px;
+  background: linear-gradient(115deg, #fff 0%, #f3f8ff 55%, #f2fbf8 100%);
+  border-bottom: 1px solid #e3eaf2;
+}
+
+#recordDetailsModal .record-details-heading h2 {
+  color: #172f46;
+  font-size: clamp(20px, 2vw, 26px);
+  font-weight: 650;
+  letter-spacing: -.04em;
+}
+
+#recordDetailsModal .record-details-heading p {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 9px;
+}
+
+.record-details-status,
+.record-details-reference {
+  display: inline-flex;
+  min-height: 23px;
+  align-items: center;
+  padding: 3px 9px;
+  border: 1px solid #e1e9ee;
+  border-radius: 999px;
+  background: #fff;
+  color: #526579;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.record-details-status::before {
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+
+.record-details-status.is-submitted {
+  border-color: #cce9dc;
+  background: #effaf4;
+  color: #19805b;
+}
+
+.record-details-status.is-draft {
+  border-color: #f1dfb6;
+  background: #fff9eb;
+  color: #a76a13;
+}
+
+.record-details-reference {
+  color: #395d83;
+  font-variant-numeric: tabular-nums;
+}
+
+#recordDetailsModal .record-details-heading-actions {
+  flex: 0 0 auto;
+  gap: 12px;
+}
+
+#recordDetailsModal .record-details-tabs {
+  padding: 4px;
+  border-color: #dce6ee;
+  background: #edf3f7;
+}
+
+#recordDetailsModal .record-details-tab {
+  min-height: 34px;
+  color: #64758a;
+  font-size: 11px;
+}
+
+#recordDetailsModal .record-details-tab.active {
+  color: #195e69;
+  box-shadow: 0 2px 6px rgba(24, 76, 86, .12);
+}
+
+#recordDetailsModal .record-details-content {
+  display: block;
+  min-height: 0;
+  padding: 16px 20px 20px;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 8% 0%, rgba(113, 172, 209, .10), transparent 34%),
+    radial-gradient(ellipse at 100% 100%, rgba(92, 175, 148, .10), transparent 35%),
+    #f4f7fb;
+}
+
+#recordDetailsModal .record-overview-grid {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1.28fr) minmax(0, .94fr) minmax(0, .68fr);
+  align-content: stretch;
+  gap: 11px;
+}
+
+#recordDetailsModal .record-overview-grid .record-detail-section {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 5px;
+  padding: 11px 13px;
+  overflow: hidden;
+  border: 1px solid #e2eaf1;
+  border-top: 3px solid #74b6b0;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .94);
+  box-shadow: 0 5px 16px rgba(35, 57, 78, .055);
+}
+
+#recordDetailsModal .record-overview-grid .record-detail-section:nth-child(2) {
+  border-top-color: #76a8db;
+}
+
+#recordDetailsModal .record-overview-grid .record-detail-section:nth-child(3) {
+  border-top-color: #e2a864;
+}
+
+#recordDetailsModal .record-overview-grid .record-detail-section:nth-child(4) {
+  border-top-color: #a58bd5;
+}
+
+#recordDetailsModal .record-overview-grid .record-detail-section:nth-child(5) {
+  border-top-color: #df8d9d;
+}
+
+#recordDetailsModal .record-overview-grid .record-detail-section:nth-child(6) {
+  border-top-color: #7bad83;
+}
+
+#recordDetailsModal .record-overview-grid .record-detail-section h3 {
+  flex: 0 0 auto;
+  margin: 0 0 3px;
+  color: #263d52;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+}
+
+#recordDetailsModal .record-info-table {
+  font-size: 10px;
+  line-height: 1.25;
+}
+
+#recordDetailsModal .record-info-table tr + tr {
+  border-top-color: #edf1f5;
+}
+
+#recordDetailsModal .record-info-table th,
+#recordDetailsModal .record-info-table td {
+  padding: 5px 6px;
+}
+
+#recordDetailsModal .record-info-table th {
+  width: 39%;
+  color: #748397;
+  font-size: 9px;
+  font-weight: 550;
+}
+
+#recordDetailsModal .record-info-table td {
+  color: #263f56;
+  font-size: 10px;
+  font-weight: 550;
+}
+
+#recordDetailsModal .record-family-section {
+  grid-column: 1 / -1;
+}
+
+#recordDetailsModal .record-family-table-wrap {
+  min-height: 0;
+  overflow: hidden;
+}
+
+#recordDetailsModal .record-family-table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+  font-size: 9px;
+}
+
+#recordDetailsModal .record-family-table thead th {
+  padding: 5px 6px;
+  color: #61758a;
+  background: #f4f7fb;
+  font-size: 8.5px;
+}
+
+#recordDetailsModal .record-family-table tbody th,
+#recordDetailsModal .record-family-table tbody td {
+  padding: 5px 6px;
+  color: #334b61;
+  font-size: 9px;
+  overflow-wrap: anywhere;
+}
+
+#recordDetailsModal .record-detail-section > .record-details-empty {
+  align-self: flex-start;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f1f5f9;
+}
+
+#recordDetailsModal .record-details-content:has(.record-update-section) {
+  overflow: auto;
+}
+
+#recordDetailsModal .record-update-section {
+  min-height: 100%;
+  border: 1px solid #e2eaf1;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, .96);
+}
+
+#recordDetailsModal .record-history-entry article {
+  border-color: #e5ecf2;
+  background: #f8fafc;
+}
+
+@media (max-width: 1100px) {
+  #recordDetailsModal .record-details-card {
+    height: calc(100dvh - 24px);
+    max-height: calc(100dvh - 24px);
+  }
+
+  #recordDetailsModal .record-overview-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto;
+    height: auto;
+  }
+
+  #recordDetailsModal .record-details-content:not(:has(.record-update-section)) {
+    overflow: auto;
+  }
+
+  #recordDetailsModal .record-overview-grid .record-detail-section {
+    min-height: 150px;
+  }
+
+  #recordDetailsModal .record-overview-grid .record-family-section {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 700px) {
+  #recordDetailsModal:not(.hidden) {
+    padding: 0;
+  }
+
+  #recordDetailsModal .record-details-card {
+    width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+
+  #recordDetailsModal .record-details-heading {
+    align-items: flex-start;
+    padding: 14px 16px;
+  }
+
+  #recordDetailsModal .record-details-heading-actions {
+    flex-direction: row;
+    align-items: center;
+    gap: 7px;
+  }
+
+  #recordDetailsModal .record-details-tabs {
+    gap: 1px;
+  }
+
+  #recordDetailsModal .record-details-tab {
+    min-height: 31px;
+    padding-inline: 8px;
+  }
+
+  #recordDetailsModal .record-details-content {
+    padding: 12px;
+  }
+
+  #recordDetailsModal .record-overview-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #recordDetailsModal .record-overview-grid .record-family-section {
+    grid-column: auto;
+  }
+
+  #recordDetailsModal .record-family-table thead th,
+  #recordDetailsModal .record-family-table tbody th,
+  #recordDetailsModal .record-family-table tbody td {
+    padding: 4px 3px;
+    font-size: 8px;
+  }
+}
+
+.admin-device-row.is-current-device {
+  border-color: #b7ddd5;
+  background: linear-gradient(110deg, #f3fbf9, #fff 65%);
+}
+
+.admin-device-current-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 2px 7px;
+  border: 1px solid #cce8df;
+  border-radius: 999px;
+  background: #edf9f4;
+  color: #26775d;
+  font-size: 9px;
+  font-weight: 650;
+  vertical-align: middle;
+}
+
+#recordDetailsModal:not(.hidden) {
+  padding: 0;
+  align-items: stretch;
+  justify-content: stretch;
+}
+
+#recordDetailsModal .record-details-card {
+  display: flex;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: 100dvh;
+  flex-direction: column;
+  border: 0;
+  border-radius: 0;
+}
+
+#recordDetailsModal .record-details-heading {
+  padding: 20px clamp(22px, 3vw, 48px);
+}
+
+#recordDetailsModal .record-details-heading h2 {
+  font-size: clamp(24px, 2vw, 30px);
+}
+
+#recordDetailsModal .record-details-heading p {
+  gap: 9px;
+  margin-top: 10px;
+}
+
+#recordDetailsModal .record-details-status,
+#recordDetailsModal .record-details-reference {
+  min-height: 28px;
+  padding: 4px 11px;
+  font-size: 13px;
+}
+
+#recordDetailsModal .record-details-tabs {
+  gap: 5px;
+  padding: 4px;
+}
+
+#recordDetailsModal .record-details-tab {
+  min-height: 40px;
+  padding: 0 16px;
+  font-size: 14px;
+}
+
+#recordDetailsModal .record-details-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: clamp(18px, 2.5vw, 34px);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+#recordDetailsModal .record-overview-grid {
+  width: 100%;
+  height: auto;
+  max-width: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: none;
+  grid-auto-rows: minmax(260px, auto);
+  align-content: start;
+  gap: 16px;
+}
+
+#recordDetailsModal .record-overview-grid.is-prevoter {
+  grid-auto-rows: minmax(260px, auto);
+}
+
+#recordDetailsModal .record-overview-grid .record-detail-section {
+  display: flex;
+  min-width: 0;
+  min-height: 260px;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 20px;
+  overflow: visible;
+  border-radius: 16px;
+}
+
+#recordDetailsModal .record-overview-grid .record-detail-section h3 {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.3;
+}
+
+#recordDetailsModal .record-info-table-wrap {
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+#recordDetailsModal .record-info-table {
+  width: 100%;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+#recordDetailsModal .record-info-table th,
+#recordDetailsModal .record-info-table td {
+  padding: 9px 10px;
+  vertical-align: top;
+}
+
+#recordDetailsModal .record-info-table th {
+  width: 40%;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+#recordDetailsModal .record-info-table td {
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+#recordDetailsModal .record-overview-grid .record-family-section {
+  grid-column: auto;
+}
+
+#recordDetailsModal .record-family-table-wrap {
+  flex: 0 0 auto;
+  overflow-x: auto;
+  overflow-y: visible;
+}
+
+#recordDetailsModal .record-family-table {
+  min-width: 540px;
+  font-size: 13px;
+}
+
+#recordDetailsModal .record-family-table thead th,
+#recordDetailsModal .record-family-table tbody th,
+#recordDetailsModal .record-family-table tbody td {
+  padding: 8px;
+  font-size: 13px;
+}
+
+#recordDetailsModal .record-update-section {
+  min-height: 0;
+  padding: 22px;
+}
+
+#recordDetailsModal .record-update-section .record-detail-section-heading h3 {
+  font-size: 20px;
+}
+
+#recordDetailsModal .record-history-entry article {
+  padding: 18px 20px;
+}
+
+#recordDetailsModal .record-history-meta strong,
+#recordDetailsModal .record-history-meta time,
+#recordDetailsModal .record-history-device,
+#recordDetailsModal .record-history-changes {
+  font-size: 14px;
+}
+
+@media (max-width: 900px) {
+  #recordDetailsModal .record-overview-grid,
+  #recordDetailsModal .record-overview-grid.is-prevoter {
+    grid-auto-rows: minmax(250px, auto);
+  }
+}
+
+@media (max-width: 650px) {
+  #recordDetailsModal .record-details-heading {
+    gap: 12px;
+    padding: 14px 16px;
+  }
+
+  #recordDetailsModal .record-details-heading-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  #recordDetailsModal .record-details-content {
+    padding: 12px;
+  }
+
+  #recordDetailsModal .record-overview-grid,
+  #recordDetailsModal .record-overview-grid.is-prevoter {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: minmax(200px, auto);
+  }
+
+  #recordDetailsModal .record-overview-grid .record-detail-section {
+    min-height: 200px;
+    padding: 15px;
+  }
+
+  #recordDetailsModal .record-family-table {
+    min-width: 640px;
+  }
+}
+
+.admin-device-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+}
+
+.record-history-device {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 8px;
+  color: #61758a;
+  font-size: 10px;
+}
+
+.record-history-device > span {
+  color: #8493a3;
+}
+
+.record-history-device > strong {
+  color: #285d67;
+  font-weight: 650;
+}
+
+.record-history-device > small {
+  color: #96a2af;
+  font-size: 9px;
+}
+
+.record-history-changes span {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+@media (max-width: 760px) {
+  .admin-device-row {
+    align-items: flex-start;
+  }
+
+  .admin-device-actions {
+    flex-direction: column;
+    align-items: stretch;
   }
 }

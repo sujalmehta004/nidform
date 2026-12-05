@@ -1,7 +1,7 @@
 'use strict';
 
 const { applyCors, readJsonBody, sendJson } = require('../lib/donidcr-client');
-const { requireAppLogin } = require('../lib/admin-auth');
+const { getCurrentDeviceInfo, requireAppLogin } = require('../lib/admin-auth');
 const {
   getPreVoterRecordById,
   getPreVoterRecordByRequestNumber,
@@ -18,6 +18,9 @@ const {
   computePreVoterChangedFields,
 } = require('../lib/voterlist');
 const { generateQrSvg } = require('../lib/qr');
+
+const DUPLICATE_CITIZENSHIP_ERROR =
+  'This citizenship number is already registered in Pre-Voterlist. Each citizenship number can be used only once.';
 
 function isValidHttpUrl(str) {
   if (!str) return false;
@@ -47,6 +50,43 @@ function findCitizenshipDuplicate(records, citizenshipNo, excludedId = '') {
   ) || null;
 }
 
+function getActorFields(device, req) {
+  return {
+    actorDeviceId: device ? device.deviceId : '',
+    actorDeviceName: device
+      ? device.deviceName
+      : 'Public QR form (not signed in)',
+    actorUserAgent: (device && device.userAgent) ||
+      String((req.headers && req.headers['user-agent']) || '').slice(0, 180)
+  };
+}
+
+function getStoredDevice(device) {
+  return device
+    ? {
+        deviceId: device.deviceId,
+        deviceName: device.deviceName,
+        userAgent: device.userAgent
+      }
+    : null;
+}
+
+function getRecordedCreatorDevice(record) {
+  if (record && record.createdByDevice) return record.createdByDevice;
+  const updates = Array.isArray(record && record.updates) ? record.updates : [];
+  for (let index = updates.length - 1; index >= 0; index -= 1) {
+    const update = updates[index];
+    if (update.actorDeviceId || update.actorDeviceName || update.actorUserAgent) {
+      return {
+        deviceId: update.actorDeviceId || '',
+        deviceName: update.actorDeviceName || '',
+        userAgent: update.actorUserAgent || ''
+      };
+    }
+  }
+  return null;
+}
+
 function enrichPreVoterRecord(rec, origin) {
   if (!rec) return null;
   const qrPath = `/v/${rec.token}`;
@@ -70,7 +110,18 @@ async function handlePreVoterlist(req, res) {
     const requestNumber = (reqUrl.searchParams.get('requestNumber') || '').trim();
     const token = (reqUrl.searchParams.get('token') || '').trim();
     const idParam = (reqUrl.searchParams.get('id') || '').trim();
+    const citizenshipCheck = reqUrl.searchParams.get('checkCitizenshipNo');
     try {
+      if (citizenshipCheck !== null) {
+        const records = await listPreVoterRecordsFromDb();
+        const duplicate = findCitizenshipDuplicate(records, citizenshipCheck);
+        return sendJson(res, 200, {
+          ok: true,
+          exists: Boolean(duplicate),
+          error: duplicate ? DUPLICATE_CITIZENSHIP_ERROR : ''
+        });
+      }
+
       if (token || requestNumber || idParam) {
         let record = null;
         if (idParam) {
@@ -122,13 +173,16 @@ async function handlePreVoterlist(req, res) {
         normalizePreVoterIdentifier(record.requestNumber) === normalizedRequestNumber
       )) || await getPreVoterRecordByRequestNumber(reqNo);
       const citizenshipNo = payload.citizenshipNo || payload.ccNumberLoc || '';
-      if (findCitizenshipDuplicate(records, citizenshipNo, existing && (existing._id || existing.id))) {
+      if (findCitizenshipDuplicate(records, citizenshipNo)) {
         return sendJson(res, 409, {
           ok: false,
-          error: 'This citizenship number is already registered in another Pre-Voterlist record.'
+          error: DUPLICATE_CITIZENSHIP_ERROR
         });
       }
       const doc = buildPreVoterDocument(payload, existing);
+      const device = await getCurrentDeviceInfo(req);
+      const actorFields = getActorFields(device, req);
+      const storedDevice = getStoredDevice(device);
       if (existing) {
         const changed = computePreVoterChangedFields(existing, doc);
         doc.updates = Array.isArray(existing.updates) ? existing.updates.slice() : [];
@@ -136,8 +190,14 @@ async function handlePreVoterlist(req, res) {
           at: doc.updatedAt,
           action: changed.length ? 'Updated & Re-registered Voterlist' : 'Printed Voterlist Slip',
           changedFields: changed.length ? changed : ['Re-printed Voterlist Form Record'],
+          ...actorFields
         });
+        doc.createdByDevice = getRecordedCreatorDevice(existing);
+      } else if (doc.updates[0]) {
+        doc.updates[0] = { ...doc.updates[0], ...actorFields };
+        doc.createdByDevice = storedDevice;
       }
+      doc.lastUpdatedByDevice = storedDevice;
       const saved = await upsertPreVoterRecordToDb(doc);
       const enriched = enrichPreVoterRecord(saved, origin);
       const qrSvg = generateQrSvg(enriched.qrUrl, { size: 220, darkColor: '#0b2c30', quietZone: 3 });
@@ -218,7 +278,7 @@ async function handlePreVoterlist(req, res) {
       if (findCitizenshipDuplicate(records, nextFields.citizenshipNo, id)) {
         return sendJson(res, 409, {
           ok: false,
-          error: 'This citizenship number is already registered in another Pre-Voterlist record.'
+          error: DUPLICATE_CITIZENSHIP_ERROR
         });
       }
 
@@ -229,16 +289,20 @@ async function handlePreVoterlist(req, res) {
       const nowIso = new Date().toISOString();
       const prevUpdates = Array.isArray(existingRecord.updates) ? existingRecord.updates.slice() : [];
       const ninJustEntered = !existingRecord.ninNumber && Boolean(nextFields.ninNumber);
+      const device = await getCurrentDeviceInfo(req);
       prevUpdates.unshift({
         at: nowIso,
         action: ninJustEntered ? 'Entered NID / NIN' : 'Edited Pre-Voterlist Record',
         changedFields: changedFields.length ? changedFields : ['Saved without field changes'],
+        ...getActorFields(device, req)
       });
 
       const updated = await updatePreVoterRecordFields(id, {
         ...nextFields,
         status: nextFields.ninNumber ? 'nin_updated' : 'pending_nin',
         updates: prevUpdates,
+        createdByDevice: getRecordedCreatorDevice(existingRecord),
+        lastUpdatedByDevice: getStoredDevice(device),
       });
 
       const enriched = enrichPreVoterRecord(updated, origin);
@@ -329,12 +393,14 @@ async function handlePreVoterlistUpdate(req, res) {
         ? normalizedRedirect
         : ((existing.qrRedirectUrl && String(existing.qrRedirectUrl).trim()) || '-'),
     };
+    const device = await getCurrentDeviceInfo(req);
     const changedFields = computePreVoterChangedFields(existing, nextFields);
     const prevUpdates = Array.isArray(existing.updates) ? existing.updates.slice() : [];
     prevUpdates.unshift({
       at: new Date().toISOString(),
       action: 'Updated via QR Scan',
       changedFields: changedFields.length ? changedFields : [`NID / NIN: ${ninNumber}`],
+      ...getActorFields(device, req)
     });
 
     const updates = {
@@ -342,6 +408,8 @@ async function handlePreVoterlistUpdate(req, res) {
       status: 'nin_updated',
       qrRedirectUrl: nextFields.qrRedirectUrl,
       updates: prevUpdates,
+      createdByDevice: getRecordedCreatorDevice(existing),
+      lastUpdatedByDevice: getStoredDevice(device),
     };
 
     const updated = await updatePreVoterRecordFields(id, updates);

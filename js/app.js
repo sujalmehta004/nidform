@@ -35,6 +35,7 @@
     { key: 'delete', label: 'Delete' }
   ];
   const PREVOTER_ACTION_BUTTONS = [
+    { key: 'view', label: 'View Details' },
     { key: 'edit', label: 'Edit' },
     { key: 'qr', label: 'QR ↗' },
     { key: 'print', label: 'Print' },
@@ -42,7 +43,7 @@
   ];
   const DEFAULT_ACTION_BUTTONS = {
     records: { view: true, edit: true, updates: true, receipt: true, prevoter: true, delete: true },
-    prevoterlist: { edit: true, qr: true, print: true, delete: true }
+    prevoterlist: { view: true, edit: true, qr: true, print: true, delete: true }
   };
 
   let currentStep = 0;
@@ -68,11 +69,13 @@
   let appDialogResolve = null;
   let appDialogRequiredText = '';
   let activeRecordDetails = null;
+  let activeRecordDetailsSource = 'records';
   let triggerAppointmentAutoSearch = null;
   let triggerAppointmentDateSearch = null;
   let bulkSelectMode = false;
   const selectedRecordIds = new Set();
   let appAuthenticated = false;
+  let activeWorkspaceDevice = { deviceId: '', deviceName: '', userAgent: '' };
   const pendingRecordWrites = new Map();
   function loadPreVoterCacheFromStorage() {
     try {
@@ -3896,14 +3899,87 @@
   };
 
   function computeChangedFieldLabels(oldData, newData) {
-    if (!oldData || !newData) return [];
+    const previous = oldData && typeof oldData === 'object' ? oldData : {};
+    const next = newData && typeof newData === 'object' ? newData : {};
+    const keys = new Set([...Object.keys(previous), ...Object.keys(next)]);
     const changed = [];
-    for (const [key, label] of Object.entries(TRACKED_FIELD_LABELS)) {
-      const a = String(oldData[key] == null ? '' : oldData[key]).trim();
-      const b = String(newData[key] == null ? '' : newData[key]).trim();
-      if (a !== b) changed.push(label);
-    }
+    keys.forEach((key) => {
+      if (
+        key.startsWith('_') ||
+        UI_ONLY_FORM_FIELD_IDS.has(key) ||
+        ['action', 'declarationCheck', 'editData', 'requestNumber'].includes(key)
+      ) return;
+      const field = $(key);
+      if (
+        field?.closest('.name-parts-storage') ||
+        field?.classList.contains('native-date-proxy') ||
+        field?.classList.contains('search-select-input')
+      ) return;
+
+      const before = previous[key];
+      const after = next[key];
+      let beforeText;
+      let afterText;
+      if (field && field.type === 'checkbox') {
+        const beforeChecked = before === true || before === 'on';
+        const afterChecked = after === true || after === 'on';
+        if (beforeChecked === afterChecked && (before !== undefined || !afterChecked)) return;
+        beforeText = before === undefined ? '—' : beforeChecked ? 'Yes' : 'No';
+        afterText = afterChecked ? 'Yes' : 'No';
+      } else {
+        const beforeRaw = before == null ? '' : typeof before === 'object' ? JSON.stringify(before) : String(before).trim();
+        const afterRaw = after == null ? '' : typeof after === 'object' ? JSON.stringify(after) : String(after).trim();
+        if (beforeRaw === afterRaw) return;
+        const getDisplayValue = (value) => {
+          if (value == null || value === '') return '—';
+          if (field?.tagName === 'SELECT') {
+            const option = Array.from(field.options).find((item) => item.value === String(value));
+            if (option && option.textContent.trim()) return option.textContent.trim();
+          }
+          return typeof value === 'object' ? JSON.stringify(value) : String(value).trim();
+        };
+        beforeText = getDisplayValue(before);
+        afterText = getDisplayValue(after);
+      }
+
+      let label = TRACKED_FIELD_LABELS[key];
+      if (!label && field) {
+        const sourceLabel = field.closest('.field-group')?.querySelector('label');
+        if (sourceLabel) {
+          const labelClone = sourceLabel.cloneNode(true);
+          labelClone.querySelectorAll('.req, .date-picker-btn').forEach((item) => item.remove());
+          label = labelClone.textContent.replace(/\s+/g, ' ').trim();
+        }
+      }
+      if (!label) label = key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').replace(/^./, (c) => c.toUpperCase());
+      changed.push(`${label}: ${beforeText} → ${afterText}`);
+    });
     return changed;
+  }
+
+  function getCurrentDeviceAuditInfo() {
+    const deviceId = String(activeWorkspaceDevice.deviceId || '');
+    const deviceName = String(activeWorkspaceDevice.deviceName || activeWorkspaceDevice.userAgent || '').trim();
+    return {
+      deviceId,
+      deviceName: deviceName || (deviceId ? `Device ${deviceId.slice(0, 8)}` : 'Unknown signed-in device'),
+      userAgent: String(activeWorkspaceDevice.userAgent || '')
+    };
+  }
+
+  function getDeviceAuditLabel(device) {
+    if (typeof device === 'string') return device || 'Device not recorded';
+    if (!device || typeof device !== 'object') return 'Device not recorded';
+    return String(device.deviceName || device.userAgent || (device.deviceId ? `Device ${String(device.deviceId).slice(0, 8)}` : 'Device not recorded'));
+  }
+
+  function getUpdateDeviceAudit(update) {
+    if (!update || !update.actorDeviceId && !update.actorDeviceName && !update.actorUserAgent) return null;
+    return {
+      deviceId: update.actorDeviceId || '',
+      deviceName: update.actorDeviceName || '',
+      userAgent: update.actorUserAgent || ''
+    };
   }
 
   function loadStudioRecords() {
@@ -4014,6 +4090,13 @@
     }
 
     async function initializeAuthenticatedWorkspace(status = {}) {
+      if (status.deviceId) {
+        activeWorkspaceDevice = {
+          deviceId: String(status.deviceId),
+          deviceName: String(status.deviceName || ''),
+          userAgent: String(status.userAgent || '')
+        };
+      }
       if (appAuthenticated) return;
       appAuthenticated = true;
       setLoginGateVisible(false);
@@ -4047,9 +4130,9 @@
         button.textContent = 'Signing in…';
         errorBox.classList.add('hidden');
         try {
-          await requestAuthApi('login', { password: $('appLoginPassword').value });
+          const status = await requestAuthApi('login', { password: $('appLoginPassword').value });
           $('appLoginPassword').value = '';
-          await initializeAuthenticatedWorkspace();
+          await initializeAuthenticatedWorkspace(status);
         } catch (error) {
           errorBox.textContent = error.message || 'Sign in failed. Try again.';
           errorBox.classList.remove('hidden');
@@ -4182,12 +4265,64 @@
         result.devices.forEach((device) => {
           const row = document.createElement('div');
           row.className = 'admin-device-row';
+          if (device.deviceId === result.currentDeviceId) row.classList.add('is-current-device');
           const details = document.createElement('div');
           const title = document.createElement('strong');
-          title.textContent = device.userAgent || 'Unknown device';
+          title.textContent = device.deviceName || device.userAgent || 'Unknown device';
+          if (device.deviceId === result.currentDeviceId) {
+            const currentBadge = document.createElement('span');
+            currentBadge.className = 'admin-device-current-badge';
+            currentBadge.textContent = 'This device';
+            title.append(' ', currentBadge);
+          }
+          if (device.deviceName && device.userAgent) {
+            const userAgent = document.createElement('small');
+            userAgent.textContent = device.userAgent;
+            details.append(userAgent);
+          }
           const lastSeen = document.createElement('small');
           lastSeen.textContent = `Last active ${formatRecordDate(device.lastSeenAt)}`;
-          details.append(title, lastSeen);
+          details.prepend(title);
+          details.append(lastSeen);
+          const actions = document.createElement('div');
+          actions.className = 'admin-device-actions';
+          const renameButton = document.createElement('button');
+          renameButton.type = 'button';
+          renameButton.className = 'btn-secondary btn-sm';
+          renameButton.textContent = 'Rename';
+          renameButton.addEventListener('click', async () => {
+            const proposedName = window.prompt(
+              'Name this signed-in device. The name applies only to the selected device:',
+              device.deviceName || ''
+            );
+            if (proposedName === null) return;
+            const nextName = proposedName.trim();
+            if (!nextName) {
+              showToast('Device name cannot be empty.');
+              return;
+            }
+            if ([...nextName].length > 60) {
+              showToast('Device name must be 60 characters or fewer.');
+              return;
+            }
+            renameButton.disabled = true;
+            try {
+              const renamed = await requestJsonApi('/api/devices', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ deviceId: device.deviceId, deviceName: nextName })
+              }, 'Device management');
+              if (renamed.currentDevice) {
+                activeWorkspaceDevice.deviceName = renamed.deviceName;
+              }
+              await loadAdminDevices();
+              showToast('Device name updated.');
+            } catch (error) {
+              showToast(error.message || 'Could not rename this device.');
+            } finally {
+              renameButton.disabled = false;
+            }
+          });
           const revokeButton = document.createElement('button');
           revokeButton.type = 'button';
           revokeButton.className = 'btn-outline btn-sm';
@@ -4218,7 +4353,8 @@
               showToast(error.message || 'Could not revoke device.');
             }
           });
-          row.append(details, revokeButton);
+          actions.append(renameButton, revokeButton);
+          row.append(details, actions);
           list.appendChild(row);
         });
       } catch (error) {
@@ -4294,22 +4430,23 @@
         : existing
         ? existing.formData
         : null;
-    const changedFields = baseline ? computeChangedFieldLabels(baseline, formData) : [];
+    const changedFields = computeChangedFieldLabels(baseline || {}, formData);
 
     const actionLabel =
       status === 'submitted'
         ? existing
           ? changedFields.length
-            ? 'Edited & Submitted'
+          ? 'Form updated and submitted'
             : 'Re-submitted'
-          : 'Submitted'
+        : 'Form filled and submitted'
         : existing
         ? changedFields.length
-          ? 'Updated Draft'
-          : 'Saved Draft'
-        : 'Saved Draft';
+          ? 'Form updated · Draft saved'
+          : 'Draft saved'
+        : 'Form filled · Draft saved';
 
     const recordHistory = extra.recordHistory !== false && (status === 'submitted' || !existing || extra.explicitSave);
+    const actorDevice = getCurrentDeviceAuditInfo();
     if (recordHistory) {
       prevUpdates.unshift({
         at: nowIso,
@@ -4319,6 +4456,9 @@
         previousReferenceNumber:
           existing && existing.requestNumber && existing.requestNumber !== reqNo ? existing.requestNumber : '',
         changedFields,
+        actorDeviceId: actorDevice.deviceId,
+        actorDeviceName: actorDevice.deviceName,
+        actorUserAgent: actorDevice.userAgent,
         formData: { ...formData }
       });
     }
@@ -4345,6 +4485,10 @@
       appointmentLocationLabel: apLocLabel,
       appointmentDateBs: formData.appointmentDateBs || (formData.appointmentDate ? NU.toDevanagariDigits(NU.adToBs(formData.appointmentDate)) : ''),
       appointmentTimeSlot: formData.appointmentTimeSlot || '',
+      createdByDevice: existing
+        ? existing.createdByDevice || getUpdateDeviceAudit(existing.updates && existing.updates[existing.updates.length - 1])
+        : actorDevice,
+      lastUpdatedByDevice: actorDevice,
       updatedAt: nowIso,
       updatedBsDate: nowBs,
       submittedAt: status === 'submitted' ? nowIso : existing ? existing.submittedAt : '',
@@ -4817,16 +4961,20 @@
   function recordInfoTable(rows) {
     const populated = rows.filter(([, value]) => value && value !== '—');
     if (!populated.length) return '<p class="record-details-empty">No saved information.</p>';
-    return `<table class="record-info-table"><tbody>${populated.map(([label, value]) =>
+    return `<div class="record-info-table-wrap"><table class="record-info-table"><tbody>${populated.map(([label, value]) =>
       `<tr><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`
-    ).join('')}</tbody></table>`;
+    ).join('')}</tbody></table></div>`;
   }
 
   function renderRecordDetailsView(record, view = 'overview') {
     activeRecordDetails = record;
+    activeRecordDetailsSource = 'records';
     const title = record.applicantNameEn || record.applicantNameNp || 'Unnamed application';
+    const isSubmitted = record.status === 'submitted';
     $('recordDetailsTitle').textContent = title;
-    $('recordDetailsSubtitle').textContent = `${record.status === 'submitted' ? 'Submitted' : 'In progress'} · Reference ${record.requestNumber || '—'}`;
+    $('recordDetailsSubtitle').innerHTML = `
+      <span class="record-details-status ${isSubmitted ? 'is-submitted' : 'is-draft'}">${isSubmitted ? 'Submitted' : 'In progress'}</span>
+      <span class="record-details-reference">Reference ${escapeHtml(record.requestNumber || '—')}</span>`;
     const content = $('recordDetailsContent');
     const formData = record.formData && typeof record.formData === 'object' ? record.formData : {};
     document.querySelectorAll('[data-record-view]').forEach((button) => {
@@ -4837,7 +4985,20 @@
       const updates = Array.isArray(record.updates) ? record.updates : [];
       const historyHtml = updates.length
         ? `<ol class="record-history-timeline">${updates.map((update, index) => {
-          const changedFields = Array.isArray(update.changedFields) ? update.changedFields : [];
+          const storedChanges = Array.isArray(update.changedFields) ? update.changedFields : [];
+          const previousFormData = updates[index + 1] && updates[index + 1].formData;
+          const reconstructedChanges = update.formData && typeof update.formData === 'object'
+            ? computeChangedFieldLabels(previousFormData || {}, update.formData)
+            : [];
+          const changedFields = storedChanges.some((field) => String(field).includes(' → '))
+            ? storedChanges
+            : reconstructedChanges.length ? reconstructedChanges : storedChanges;
+          const actorDevice = getUpdateDeviceAudit(update);
+          const actorName = getDeviceAuditLabel(actorDevice);
+          const actorId = actorDevice && actorDevice.deviceId
+            ? String(actorDevice.deviceId).slice(0, 8)
+            : '';
+          const actorLabel = actorDevice && actorDevice.deviceId ? 'Signed-in device' : 'Update source';
           const changedHtml = changedFields.length
             ? `<div class="record-history-changes">${changedFields.map((field) => `<span>${escapeHtml(field)}</span>`).join('')}</div>`
             : '<p class="record-history-no-changes">Initial record snapshot</p>';
@@ -4847,6 +5008,7 @@
               <div class="record-history-meta"><strong>${escapeHtml(update.action || 'Record updated')}</strong><time>${escapeHtml(formatRecordDate(update.at))}</time></div>
               <div class="record-history-ref">Reference ${escapeHtml(update.referenceNumber || record.requestNumber || '—')}</div>
               ${update.previousReferenceNumber ? `<div class="record-history-ref">Previous reference ${escapeHtml(update.previousReferenceNumber)}</div>` : ''}
+              <div class="record-history-device"><span>${actorLabel}</span><strong>${escapeHtml(actorName)}</strong>${actorId ? `<small>Device ID · ${escapeHtml(actorId)}</small>` : ''}</div>
               ${changedHtml}
             </article>
           </li>`;
@@ -4905,10 +5067,17 @@
         ['Date (BS)', record.appointmentDateBs || getFormFieldValue(formData, 'appointmentDateBs')],
         ['Time slot', record.appointmentTimeSlot || getFormFieldValue(formData, 'appointmentTimeSlot')]
       ];
+      const updates = Array.isArray(record.updates) ? record.updates : [];
+      const createdByDevice = record.createdByDevice ||
+        getUpdateDeviceAudit(updates[updates.length - 1]);
+      const lastUpdatedByDevice = record.lastUpdatedByDevice ||
+        getUpdateDeviceAudit(updates[0]);
       const auditRows = [
         ['Status', record.status === 'submitted' ? 'Done · Submitted' : 'In progress · Draft'],
         ['Registered', formatRecordDate(getRecordCreatedAt(record))],
-        ['Last updated', formatRecordDate(record.updatedAt)]
+        ['Created on device', getDeviceAuditLabel(createdByDevice)],
+        ['Last updated', formatRecordDate(record.updatedAt)],
+        ['Last updated by', getDeviceAuditLabel(lastUpdatedByDevice)]
       ];
       content.innerHTML = `
         <div class="record-overview-grid">
@@ -4917,6 +5086,67 @@
           <section class="record-detail-section"><h3>Contact &amp; address</h3>${recordInfoTable(contactRows)}</section>
           <section class="record-detail-section record-family-section"><h3>Family members</h3>${familyHtml}</section>
           <section class="record-detail-section"><h3>Appointment</h3>${recordInfoTable(appointmentRows)}</section>
+          <section class="record-detail-section"><h3>Record history</h3>${recordInfoTable(auditRows)}</section>
+        </div>`;
+    }
+    $('recordDetailsModal').classList.remove('hidden');
+  }
+
+  function renderPreVoterDetailsView(record, view = 'overview') {
+    activeRecordDetails = record;
+    activeRecordDetailsSource = 'prevoterlist';
+    const formData = record.formData && typeof record.formData === 'object' ? record.formData : {};
+    const updates = Array.isArray(record.updates) ? record.updates : [];
+    const hasNin = Boolean(String(record.ninNumber || '').trim());
+    const createdByDevice = record.createdByDevice || getUpdateDeviceAudit(updates[updates.length - 1]);
+    const lastUpdatedByDevice = record.lastUpdatedByDevice || getUpdateDeviceAudit(updates[0]);
+    const title = record.applicantNameEn || record.applicantNameNp || 'Pre-Voterlist Record';
+
+    $('recordDetailsTitle').textContent = title;
+    $('recordDetailsSubtitle').innerHTML = `
+      <span class="record-details-status ${hasNin ? 'is-submitted' : 'is-draft'}">${hasNin ? 'NIN Updated' : 'NIN Pending'}</span>
+      <span class="record-details-reference">Reference ${escapeHtml(record.requestNumber || '—')}</span>`;
+    document.querySelectorAll('[data-record-view]').forEach((button) => {
+      button.classList.toggle('active', button.dataset.recordView === view);
+    });
+
+    const content = $('recordDetailsContent');
+    if (view === 'updates') {
+      content.innerHTML = `
+        <section class="record-detail-section record-update-section">
+          <div class="record-detail-section-heading"><div><span class="settings-eyebrow">AUDIT TRAIL</span><h3>Pre-Voterlist updates</h3><p>Changes and signed-in device activity, newest first.</p></div><span class="record-update-count">${updates.length} ${updates.length === 1 ? 'update' : 'updates'}</span></div>
+          ${formatPreVoterHistoryHtml(record)}
+        </section>`;
+    } else {
+      const identityRows = [
+        ['Full name (English)', record.applicantNameEn],
+        ['पूरा नाम (नेपाली)', record.applicantNameNp],
+        ['Reference number', record.requestNumber],
+        ['Date of birth (BS)', record.dobLoc],
+        ['Date of birth (AD)', record.dob]
+      ];
+      const citizenshipRows = [
+        ['Citizenship number', record.citizenshipNo || formData.ccNumberLoc],
+        ['Citizenship type', getFormFieldValue(formData, 'ccType')],
+        ['Issuing district', getFormFieldValue(formData, 'ccIssuingDistrict')],
+        ['Issue date (BS)', getFormFieldValue(formData, 'ccIssuingDateLoc')]
+      ];
+      const contactRows = [
+        ['Mobile number', record.mobilePhone],
+        ['NID / NIN', record.ninNumber],
+        ['Status', hasNin ? 'NIN Updated' : 'Pending NIN'],
+        ['Last updated', formatRecordDate(record.updatedAt)]
+      ];
+      const auditRows = [
+        ['Registered', formatRecordDate(record.createdAt || record.updatedAt)],
+        ['Created on device', getDeviceAuditLabel(createdByDevice)],
+        ['Last updated by', getDeviceAuditLabel(lastUpdatedByDevice)]
+      ];
+      content.innerHTML = `
+        <div class="record-overview-grid is-prevoter">
+          <section class="record-detail-section"><h3>Applicant identity</h3>${recordInfoTable(identityRows)}</section>
+          <section class="record-detail-section"><h3>Citizenship document</h3>${recordInfoTable(citizenshipRows)}</section>
+          <section class="record-detail-section"><h3>Contact &amp; NID</h3>${recordInfoTable(contactRows)}</section>
           <section class="record-detail-section"><h3>Record history</h3>${recordInfoTable(auditRows)}</section>
         </div>`;
     }
@@ -5583,6 +5813,28 @@
     };
   }
 
+  async function checkPreVoterCitizenshipNo(citizenshipNo) {
+    const value = String(citizenshipNo || '').trim();
+    if (!value) return;
+    const response = await apiFetch(
+      `/api/prevoterlist?checkCitizenshipNo=${encodeURIComponent(value)}`,
+      { cache: 'no-store' }
+    );
+    const rawText = await response.text();
+    let data = {};
+    try {
+      data = rawText ? JSON.parse(rawText) : {};
+    } catch {
+      data = {};
+    }
+    if (!response.ok || !data.ok) {
+      throw new Error(data.error || `Could not check citizenship number (HTTP ${response.status}).`);
+    }
+    if (data.exists) {
+      throw new Error(data.error || 'This citizenship number is already registered in Pre-Voterlist.');
+    }
+  }
+
   async function savePreVoterRecordPayload(payload) {
     const resp = await apiFetch('/api/prevoterlist', {
       method: 'POST',
@@ -5978,10 +6230,7 @@
           const receiptSource = (rec.receiptHtml && String(rec.receiptHtml).trim())
             ? rec.receiptHtml
             : buildClientFallbackReceiptHtml(rec.requestNumber || '', fd);
-          lastSubmittedPreVoterPayload = buildPreVoterPayloadFromRecord(rec);
-          lastReceiptHtml = receiptSource;
-          lastReceiptFilename = `NID-Receipt-${rec.requestNumber || 'receipt'}.html`;
-          openReceiptPrintModal(receiptSource, lastSubmittedPreVoterPayload.requestNumber, { returnToDashboard: false });
+          printReceiptDirectly(receiptSource, { returnToDashboard: false });
         });
       }
 
@@ -5990,25 +6239,31 @@
         pvAddBtn.addEventListener('click', async (event) => {
           event.stopPropagation();
           const btn = event.currentTarget || pvAddBtn;
-          const confirmed = await showAppDialog({
-            title: 'Add to Pre Voterlist?',
-            message: `Confirm you want to add ${fullName} (Ref ${rec.requestNumber || '—'}) to Pre Voterlist and print the Voterlist paper.`,
-            confirmLabel: 'Confirm & Print',
-            cancelLabel: 'Cancel'
-          });
-          if (!confirmed) return;
-
           const prevLabel = btn.textContent;
           btn.disabled = true;
-          btn.textContent = 'Adding...';
+          btn.textContent = 'Checking...';
           try {
             const payload = buildPreVoterPayloadFromRecord(rec);
+            await checkPreVoterCitizenshipNo(payload.citizenshipNo);
+            const confirmed = await showAppDialog({
+              title: 'Add to Pre Voterlist?',
+              message: `Confirm you want to add ${fullName} (Ref ${rec.requestNumber || '—'}) to Pre Voterlist and print the Voterlist paper.`,
+              confirmLabel: 'Confirm & Print',
+              cancelLabel: 'Cancel'
+            });
+            if (!confirmed) return;
+
+            btn.textContent = 'Adding...';
             const savedResult = await savePreVoterRecordPayload(payload);
             showToast('Added to Pre Voterlist · Printing Voterlist slip...');
             isDirectPrinting = false;
             printReceiptDirectly(savedResult.voterlistPrintHtml, { returnToDashboard: false });
           } catch (err) {
-            showToast(`Could not add to Pre Voterlist: ${err.message}`);
+            await showAppDialog({
+              title: 'Could not add to Pre Voterlist',
+              message: err.message || 'An unexpected error occurred while adding this record.',
+              confirmLabel: 'Close'
+            });
           } finally {
             btn.disabled = false;
             btn.textContent = prevLabel;
@@ -6196,6 +6451,9 @@
     }
     return `<ol class="record-history-timeline">${updates.map((u, idx) => {
       const fields = Array.isArray(u.changedFields) ? u.changedFields : [];
+      const actorDevice = getUpdateDeviceAudit(u);
+      const actorName = getDeviceAuditLabel(actorDevice);
+      const actorLabel = actorDevice && actorDevice.deviceId ? 'Signed-in device' : 'Update source';
       const changesHtml = fields.length
         ? `<div class="record-history-changes">${fields.map((f) => `<span>${escapeHtml(f)}</span>`).join('')}</div>`
         : '<p class="record-history-no-changes">Initial Pre-Voterlist record created</p>';
@@ -6206,6 +6464,7 @@
             <strong>${escapeHtml(u.action || 'Record updated')}</strong>
             <time>${escapeHtml(formatRecordDate(u.at))}</time>
           </div>
+          <div class="record-history-device"><span>${actorLabel}</span><strong>${escapeHtml(actorName)}</strong></div>
           ${changesHtml}
         </article>
       </li>`;
@@ -6234,6 +6493,7 @@
     if ($('pvFieldMobile')) $('pvFieldMobile').value = record.mobilePhone || '';
     if ($('pvFieldCitizenshipNo')) $('pvFieldCitizenshipNo').value = record.citizenshipNo || '';
     if ($('pvFieldUpdateNote')) $('pvFieldUpdateNote').value = '';
+    if ($('pvModalHistory')) $('pvModalHistory').innerHTML = formatPreVoterHistoryHtml(record);
 
     const qrHref = getPreVoterPublicQrUrl(record);
     if ($('pvModalVisitQrLink')) $('pvModalVisitQrLink').href = qrHref;
@@ -6499,6 +6759,7 @@
       const dobSecondary = [rec.mobilePhone, rec.citizenshipNo && `CC: ${rec.citizenshipNo}`].filter(Boolean).join(' · ') || '—';
       const pvActionsHtml = showPvActionsCol
         ? `<td class="record-actions-cell">
+          ${pvBtnPrefs.view ? '<button type="button" class="btn-secondary btn-sm pv-view-btn">View Details</button>' : ''}
           ${pvBtnPrefs.edit ? '<button type="button" class="btn-primary btn-sm pv-open-btn">Edit</button>' : ''}
           ${pvBtnPrefs.print ? '<button type="button" class="btn-secondary btn-sm pv-print-btn">Print</button>' : ''}
           ${pvBtnPrefs.qr ? `<a href="${escapeHtml(qrHref)}" target="_blank" rel="noopener noreferrer" class="btn-secondary btn-sm pv-action-link pv-visit-qr-btn">QR ↗</a>` : ''}
@@ -6527,6 +6788,10 @@
       tr.querySelector('.pv-open-btn')?.addEventListener('click', (e) => {
         e.stopPropagation();
         void openPreVoterlistModal(rec);
+      });
+      tr.querySelector('.pv-view-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        renderPreVoterDetailsView(rec);
       });
       tr.querySelector('.pv-visit-qr-btn')?.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -7928,7 +8193,12 @@
     $('closeRecordDetails').addEventListener('click', () => $('recordDetailsModal').classList.add('hidden'));
     document.querySelectorAll('[data-record-view]').forEach((button) => {
       button.addEventListener('click', () => {
-        if (activeRecordDetails) renderRecordDetailsView(activeRecordDetails, button.dataset.recordView);
+        if (!activeRecordDetails) return;
+        if (activeRecordDetailsSource === 'prevoterlist') {
+          renderPreVoterDetailsView(activeRecordDetails, button.dataset.recordView);
+        } else {
+          renderRecordDetailsView(activeRecordDetails, button.dataset.recordView);
+        }
       });
     });
     $('recordDetailsModal').addEventListener('click', (event) => {

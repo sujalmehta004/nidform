@@ -3,10 +3,11 @@
 const { applyCors, readJsonBody, sendJson } = require('../../lib/donidcr-client');
 const {
   listRecordsFromDb,
+  getRecordByIdFromDb,
   upsertRecordToDb,
   deleteRecordFromDb,
 } = require('../../lib/mongo');
-const { requireAppLogin } = require('../../lib/admin-auth');
+const { getCurrentDeviceInfo, requireAppLogin } = require('../../lib/admin-auth');
 
 module.exports = async function handler(req, res) {
   if (applyCors(req, res)) return;
@@ -35,7 +36,48 @@ module.exports = async function handler(req, res) {
     }
 
     try {
-      const saved = await upsertRecordToDb(record);
+      const [existingRecord, device] = await Promise.all([
+        getRecordByIdFromDb(record.id),
+        getCurrentDeviceInfo(req)
+      ]);
+      const updates = Array.isArray(record.updates) ? record.updates.slice() : [];
+      const actor = device
+        ? {
+            deviceId: device.deviceId,
+            deviceName: device.deviceName,
+            userAgent: device.userAgent
+          }
+        : null;
+      if (actor) {
+        const latestUpdate = updates[0];
+        if (latestUpdate && String(latestUpdate.at || '') === String(record.updatedAt || '')) {
+          updates[0] = {
+            ...latestUpdate,
+            actorDeviceId: actor.deviceId,
+            actorDeviceName: actor.deviceName,
+            actorUserAgent: actor.userAgent
+          };
+        } else {
+          updates.unshift({
+            at: record.updatedAt || new Date().toISOString(),
+            action: existingRecord ? 'Record updated' : 'Form filled',
+            changedFields: ['Record saved from the workspace.'],
+            actorDeviceId: actor.deviceId,
+            actorDeviceName: actor.deviceName,
+            actorUserAgent: actor.userAgent
+          });
+        }
+      }
+      const createdByDevice = existingRecord && existingRecord.createdByDevice
+        ? existingRecord.createdByDevice
+        : record.createdByDevice || (!existingRecord ? actor : null);
+      const auditedRecord = {
+        ...record,
+        updates,
+        ...(createdByDevice ? { createdByDevice } : {}),
+        ...(actor ? { lastUpdatedByDevice: actor } : {})
+      };
+      const saved = await upsertRecordToDb(auditedRecord);
       return sendJson(res, 200, { ok: true, dbSaved: saved, id: record.id });
     } catch (err) {
       return sendJson(res, 503, { ok: false, dbSaved: false, error: err.message });
