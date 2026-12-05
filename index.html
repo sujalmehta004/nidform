@@ -83,7 +83,7 @@
         <p>Choose the type of enrollment you want to prepare.</p>
         <div class="form-start-actions">
           <button type="button" class="btn-primary form-start-primary" id="newEnrollmentBtn">＋ New Enrollment</button>
-          <button type="button" class="btn-secondary form-start-secondary" disabled>NID with Sifarish <span class="coming-soon-pill">Coming soon</span></button>
+          <button type="button" class="btn-secondary form-start-secondary" id="sifarishEnrollmentBtn">NID with Sifarish</button>
         </div>
       </div>
     </section>
@@ -127,6 +127,7 @@
           <button type="button" class="dash-tab active" data-status-filter="all">All <span id="dashTabAllCount">0</span></button>
           <button type="button" class="dash-tab" data-status-filter="draft">In Progress <span id="draftBadgeCount">0</span></button>
           <button type="button" class="dash-tab" data-status-filter="submitted">Done <span id="submittedBadgeCount">0</span></button>
+          <button type="button" class="dash-tab" data-status-filter="sifarish">Sifarish <span id="sifarishBadgeCount">0</span></button>
         </div>
         <div class="dash-filter-search">
           <label for="dashboardSearchInput"><span>Search</span></label>
@@ -530,6 +531,9 @@
                 <span class="field-error"></span>
               </div>
             </div>
+            <div id="sifarishCitizenshipNote" class="info-banner hidden">
+              नागरिकताको विवरण नहाले पनि फारमलाई Draft मा Save गर्न मिल्छ। भरिएका विवरणहरू Review बाट Print गर्न सकिन्छ।
+            </div>
           </div>
         </div>
 
@@ -637,11 +641,27 @@
           </div>
 
           <div class="card-body" id="permAddressBody">
-            <div class="field-pair">
+            <div class="field-pair mobile-sim-row">
               <div class="field-group">
                 <label for="mobilePhone"><span>मोबाईल नं. / Mobile No.</span></label>
                 <input type="tel" id="mobilePhone" name="mobilePhone" class="form-control" maxlength="10" placeholder="e.g. 98XXXXXXXX" />
                 <span class="field-error"></span>
+              </div>
+              <div class="sim-ownership-group">
+                <span class="sim-ownership-title">SIM ownership</span>
+                <div class="sim-ownership-options">
+                  <label class="sim-ownership-option">
+                    <input type="checkbox" id="simOwnedByMe" checked />
+                    <span>SIM owned by me</span>
+                  </label>
+                  <label class="sim-ownership-option">
+                    <input type="checkbox" id="simNotOwnedByMe" />
+                    <span>SIM not owned by me</span>
+                  </label>
+                </div>
+                <p id="simOwnershipNote" class="sim-ownership-note hidden" role="status">
+                  The mobile number may need to be changed if online verification is required.
+                </p>
               </div>
             </div>
 
@@ -1482,6 +1502,7 @@
     <button type="button" class="btn-secondary action-close" id="closeFormBtn" title="Close form"><span>Close</span></button>
     <button type="button" class="btn-outline action-draft" id="saveDraftBtn"><span>Save as Draft</span></button>
     <button type="button" class="btn-primary action-next" id="nextBtn"><span>Continue</span><span aria-hidden="true">→</span></button>
+    <button type="button" class="btn-success hidden action-next" id="printSifarishBtn"><span>Print Sample</span><span aria-hidden="true">⎙</span></button>
     <button type="button" class="btn-success hidden action-next" id="submitBtn"><span>Submit &amp; Print Receipt</span><span aria-hidden="true">✓</span></button>
   </footer>
 

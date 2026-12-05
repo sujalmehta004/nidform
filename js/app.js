@@ -8,6 +8,7 @@
   const UI_PREFS_KEY = 'nid_studio_ui_prefs_v1';
   const PREVOTER_CACHE_KEY = 'nid_prevoter_records_v1';
   const EDITING_CONTEXT_KEY = 'nid_studio_edit_context_v1';
+  const UI_ONLY_FORM_FIELD_IDS = new Set(['simOwnedByMe', 'simNotOwnedByMe']);
   const DEFAULT_APPOINTMENT_LOCATION = '114000A'; // DAO Sunsari
   const DATA = window.NID_DATA;
   const NU = window.NepaliUtils;
@@ -56,8 +57,11 @@
   let pendingAfterOtpCallback = null;
   let autoOtpInFlight = false;
   let requireOtpEntryLock = false;
+  let closeFormOnOtpCancel = false;
   let dashStatusFilter = 'all';
   let editingContext = null;
+  let formMode = 'standard';
+  let sifarishDraftId = '';
   localStorage.removeItem(EDITING_CONTEXT_KEY);
   let currentWorkspaceTab = 'form';
   let formStarted = false;
@@ -533,6 +537,26 @@
     persistPortalSession();
     updatePortalBadge();
     updateLastOtpVerifiedTime();
+  }
+
+  function setFormMode(mode) {
+    formMode = mode === 'sifarish' ? 'sifarish' : 'standard';
+    const isSifarish = formMode === 'sifarish';
+    const optionalFields = ['ccType', 'ccNumberLoc', 'ccIssuingDistrict', 'ccIssuingDateLoc'];
+    optionalFields.forEach((id) => {
+      const field = $(id);
+      if (!field) return;
+      field.required = !isSifarish;
+      field.classList.toggle('validation', !isSifarish);
+      const requiredMark = field.closest('.field-group')?.querySelector('.req');
+      if (requiredMark) requiredMark.classList.toggle('hidden', isSifarish);
+    });
+    if ($('sifarishCitizenshipNote')) {
+      $('sifarishCitizenshipNote').classList.toggle('hidden', !isSifarish);
+    }
+    if ($('navReferenceWrap')) {
+      $('navReferenceWrap').classList.toggle('hidden', isSifarish || !formStarted || currentWorkspaceTab !== 'form');
+    }
   }
 
   async function closePreviousPortalSession() {
@@ -2390,7 +2414,7 @@
         if (!firstInvalid) firstInvalid = el;
       }
 
-      if (el.id === 'mobilePhone' && val && !/^\d{10}$/.test(NU.toAsciiDigits(val))) {
+      if (el.id === 'mobilePhone' && val && NU.toAsciiDigits(val).replace(/\D/g, '').length !== 10) {
         setFieldError(el, 'Mobile number should be 10 digits.');
         if (!firstInvalid) firstInvalid = el;
       }
@@ -2546,17 +2570,19 @@
           ${fullNameNp ? `<span class="preview-hero-sub">${escapeHtml(fullNameNp)}</span>` : ''}
         </div>
         <div class="preview-hero-cell">
-          <span class="preview-hero-label">Reference Number</span>
-          <strong class="preview-hero-value preview-hero-mono">${escapeHtml(reqNo || '—')}</strong>
-          <span class="preview-hero-sub">${escapeHtml(getLabelText('ccNumberLoc') ? `CC: ${getLabelText('ccNumberLoc')}` : 'Ready for submission')}</span>
+          <span class="preview-hero-label">${formMode === 'sifarish' ? 'Application Type' : 'Reference Number'}</span>
+          <strong class="preview-hero-value preview-hero-mono">${escapeHtml(formMode === 'sifarish' ? 'NID with Sifarish' : reqNo || '—')}</strong>
+          <span class="preview-hero-sub">${escapeHtml(formMode === 'sifarish'
+            ? 'Sample copy · Not submitted'
+            : getLabelText('ccNumberLoc') ? `CC: ${getLabelText('ccNumberLoc')}` : 'Ready for submission')}</span>
         </div>
         <div class="preview-hero-cell preview-hero-appointment">
           <div>
-            <span class="preview-hero-label">Appointment Slot</span>
+            <span class="preview-hero-label">${formMode === 'sifarish' ? 'Appointment Details' : 'Appointment Slot'}</span>
             <strong class="preview-hero-value">${escapeHtml(apLoc || '—')}</strong>
             <span class="preview-hero-sub">${escapeHtml([apDateBs ? `${apDateBs} BS` : '', apDateAd, apSlot].filter(Boolean).join(' · ') || 'Not selected')}</span>
           </div>
-          <button type="button" class="btn-chip preview-appointment-btn" id="previewChangeApptBtn">Change</button>
+          ${formMode === 'sifarish' ? '' : '<button type="button" class="btn-chip preview-appointment-btn" id="previewChangeApptBtn">Change</button>'}
         </div>
       </div>
     `;
@@ -2689,6 +2715,176 @@
     }
   }
 
+  async function printSifarishSample(formDataOverride = null) {
+    const form = $('regForm');
+    const formData = formDataOverride && typeof formDataOverride === 'object'
+      ? formDataOverride
+      : snapshotCurrentFormValues();
+    const hasFormDataOverride = Boolean(formDataOverride && typeof formDataOverride === 'object');
+    const controlValue = (control) => {
+      const value = hasFormDataOverride
+        ? Object.prototype.hasOwnProperty.call(formData, control.id) ? formData[control.id] : ''
+        : control.value;
+      return value == null ? '' : String(value).trim();
+    };
+    const controlChecked = (control) => hasFormDataOverride
+      ? Boolean(formData[control.id])
+      : control.checked;
+    const selectLabel = (control) => {
+      const value = controlValue(control);
+      if (!value) return '';
+      const option = Array.from(control.options).find((item) => item.value === value);
+      return option ? option.textContent.trim() : value;
+    };
+    const qrDetails = {};
+    Array.from(form.elements).forEach((control) => {
+      if (
+        !control.id ||
+        !['INPUT', 'SELECT', 'TEXTAREA'].includes(control.tagName) ||
+        UI_ONLY_FORM_FIELD_IDS.has(control.id) ||
+        control.type === 'hidden' ||
+        ['button', 'submit', 'reset', 'image'].includes(control.type) ||
+        control.classList.contains('native-date-proxy') ||
+        control.classList.contains('search-select-input') ||
+        control.closest('.name-parts-storage') ||
+        /^appointment/i.test(control.id) ||
+        /signature/i.test(control.id) ||
+        control.id === 'declarationCheck'
+      ) return;
+      if (control.type === 'checkbox') {
+        if (controlChecked(control)) qrDetails[control.id] = true;
+      } else if (control.type === 'radio') {
+        if (controlChecked(control)) qrDetails[control.name || control.id] = controlValue(control);
+      } else if (control.tagName === 'SELECT') {
+        const label = selectLabel(control);
+        if (label) qrDetails[control.id] = label;
+      } else if (controlValue(control)) {
+        qrDetails[control.id] = controlValue(control);
+      }
+    });
+
+    const qrText = JSON.stringify({ form: 'NID - FORM DRAFT', details: qrDetails });
+    try {
+      const response = await fetch('/api/form/qr', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: qrText })
+      });
+      const qrResult = await response.json();
+      if (!response.ok || !qrResult.ok || !qrResult.svg) {
+        throw new Error(qrResult.error || 'Could not create the sample QR code.');
+      }
+
+      const fieldValue = (id) => {
+        const control = $(id);
+        if (!control) return '';
+        if (control.tagName === 'SELECT') return selectLabel(control);
+        return controlValue(control);
+      };
+      const nonEmptyRows = (tab) => {
+        const rows = [];
+        tab.querySelectorAll('.field-group').forEach((group) => {
+          const label = group.querySelector('label');
+          const labelClone = label ? label.cloneNode(true) : null;
+          labelClone?.querySelectorAll('.req, .date-picker-btn').forEach((el) => el.remove());
+          const labelText = labelClone ? labelClone.textContent.replace(/\s+/g, ' ').trim() : '';
+          group.querySelectorAll(
+            'input:not([type="hidden"]):not(.search-select-input):not(.native-date-proxy), select, textarea'
+          ).forEach((control) => {
+            if (
+              !control.id ||
+              UI_ONLY_FORM_FIELD_IDS.has(control.id) ||
+              /^appointment/i.test(control.id) ||
+              /signature/i.test(control.id) ||
+              control.closest('.name-parts-storage') ||
+              ((control.type === 'checkbox' || control.type === 'radio') && !controlChecked(control))
+            ) return;
+            const value = control.type === 'checkbox'
+              ? 'Yes'
+              : control.tagName === 'SELECT'
+                ? selectLabel(control)
+                : controlValue(control);
+            if (value) rows.push([labelText || control.name || control.id, value, control.id]);
+          });
+        });
+        return rows;
+      };
+      const familyNames = [
+        ['Father', 'fatherFullName', 'fatherFullNameLoc'],
+        ['Mother', 'motherFullName', 'motherFullNameLoc'],
+        ['Grandfather', 'grandFatherFullName', 'grandFatherFullNameLoc'],
+        ['Grandmother', 'grandMotherFullName', 'grandMotherFullNameLoc'],
+        ['Spouse', 'spouseFullName', 'spouseFullNameLoc'],
+        ['Guardian', 'guardianFullName', 'guardianFullNameLoc']
+      ];
+      const familyNameIds = new Set(familyNames.flatMap(([, enId, npId]) => [enId, npId]));
+      const sections = Array.from(form.querySelectorAll('.tab[data-step-index]')).map((tab) => {
+        const stepIndex = Number(tab.dataset.stepIndex);
+        const title = stepNavs[stepIndex]?.querySelector('.step-title')?.textContent || `Step ${stepIndex + 1}`;
+        if (stepIndex === 3) return '';
+        const rows = nonEmptyRows(tab).filter(([, , id]) => stepIndex !== 2 || !familyNameIds.has(id));
+
+        if (stepIndex === 2) {
+          const familyTable = familyNames.map(([relation, enId, npId]) => {
+            const english = fieldValue(enId);
+            const nepali = fieldValue(npId);
+            return english || nepali
+              ? `<tr><th>${escapeHtml(relation)}</th><td>${escapeHtml(english || '—')}</td><td>${escapeHtml(nepali || '—')}</td></tr>`
+              : '';
+          }).filter(Boolean).join('');
+          const extraTable = rows.map(([label, value]) =>
+            `<tr><th>${escapeHtml(label)}</th><td colspan="2">${escapeHtml(value)}</td></tr>`
+          ).join('');
+          return familyTable || extraTable
+            ? `<section><h2>${escapeHtml(title)}</h2><table class="family"><thead><tr><th>Relation</th><th>Name (English)</th><th>नाम (नेपाली)</th></tr></thead><tbody>${familyTable}${extraTable}</tbody></table></section>`
+            : '';
+        }
+
+        return rows.length
+          ? `<section><h2>${escapeHtml(title)}</h2><table><tbody>${rows.map(([label, value]) =>
+            `<tr><th>${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`
+          ).join('')}</tbody></table></section>`
+          : '';
+      }).filter(Boolean).join('');
+
+      const html = `<!doctype html>
+        <html lang="en">
+        <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>NID - FORM DRAFT</title>
+          <style>
+            *{box-sizing:border-box}
+            @page{size:A4 portrait;margin:7mm}
+            body{font:9pt/1.3 Arial,sans-serif;color:#172033;margin:0;max-width:196mm}
+            header{display:flex;justify-content:space-between;align-items:center;gap:6mm;border-bottom:2px solid #0f766e;padding:0 0 3mm;margin-bottom:4mm}
+            .title-kicker{font-size:7.5pt;font-weight:700;letter-spacing:.12em;color:#64748b;margin-bottom:1mm}
+            h1{font-size:16pt;letter-spacing:.035em;color:#0f3f46;margin:0}
+            .qr-box{display:flex;align-items:center;justify-content:center}
+            .qr-box svg{width:28mm;height:28mm;padding:1mm;border:1px solid #dbe5e8;border-radius:2mm;background:#fff}
+            .sections{display:flex;flex-direction:column;gap:2.5mm}
+            section{break-inside:avoid;margin:0;border:1px solid #dbe5e8;border-radius:2mm;overflow:hidden;background:#fff}
+            h2{font-size:10pt;line-height:1.2;color:#0f766e;background:#f0fdfa;margin:0;padding:1.6mm 2mm;border-bottom:1px solid #dbe5e8}
+            table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:8.7pt;line-height:1.3}
+            th,td{text-align:left;vertical-align:top;padding:1.15mm 1.8mm;border-bottom:.35px solid #e6edf0;overflow-wrap:anywhere}
+            th{width:32%;font-weight:600;color:#475569;background:#fbfdfe}
+            .family th:first-child{width:18%}.family th:nth-child(2){width:41%}.family th:nth-child(3){width:41%}
+            @media screen{body{margin:10mm auto;min-height:283mm;padding:7mm;box-shadow:0 0 4mm #94a3b8}}
+            @media print{body{padding-inline:4mm}}
+          </style>
+        </head>
+        <body>
+          <header><div><div class="title-kicker">NATIONAL ID / SIFARISH DRAFT</div><h1>NID - FORM DRAFT</h1></div><div class="qr-box">${qrResult.svg}</div></header>
+          <main class="sections">${sections || '<p>No form details have been entered yet.</p>'}</main>
+          <script>window.addEventListener('load',()=>{const scale=Math.min(1,(283*96/25.4)/document.body.scrollHeight);if(scale<1)document.body.style.zoom=String(scale);});</script>
+        </body>
+        </html>`;
+      printReceiptDirectly(html, { returnToDashboard: false, fallbackToNewWindow: false });
+    } catch (error) {
+      showToast(error.message || 'Could not prepare the print sample.');
+    }
+  }
+
   // ==================== STEPPER & NAVIGATION ====================
   function goToStep(targetIdx) {
     if (targetIdx < 0 || targetIdx >= tabs.length) return;
@@ -2718,8 +2914,11 @@
     $('prevBtn').style.visibility = '';
     $('prevBtn').classList.toggle('hidden', currentStep === 0);
     $('nextBtn').classList.toggle('hidden', currentStep === tabs.length - 1);
-    $('submitBtn').classList.toggle('hidden', currentStep !== tabs.length - 1);
-    $('nextBtn').querySelector('span').textContent = currentStep === 2 ? 'Review & Submit' : 'Continue';
+    $('submitBtn').classList.toggle('hidden', formMode === 'sifarish' || currentStep !== tabs.length - 1);
+    $('printSifarishBtn').classList.toggle('hidden', formMode !== 'sifarish' || currentStep !== tabs.length - 1);
+    $('nextBtn').querySelector('span').textContent = currentStep === 2
+      ? (formMode === 'sifarish' ? 'Review & Print' : 'Review & Submit')
+      : 'Continue';
     $('validationBanner').classList.add('hidden');
 
     const behavior = uiPrefs.smoothStepScroll ? 'smooth' : 'auto';
@@ -2744,34 +2943,36 @@
   async function openPreviewAfterFamily() {
     if (!validateStep(2)) return false;
 
-    const location = $('appointmentLocation');
-    if (!location.value) {
-      location.value = normalizeAppointmentLocation(uiPrefs.defaultAppointmentLocation);
-      syncSearchSelect(location);
-    }
-    if (!$('appointmentDate').value) {
-      const defaultDate = new Date();
-      defaultDate.setDate(defaultDate.getDate() + 1);
-      if (defaultDate.getDay() === 6) defaultDate.setDate(defaultDate.getDate() + 1);
-      syncAppointmentDateFromAd(formatDateAscii(defaultDate));
-    }
-
-    const isOtherLocation = location.value === '335000D';
-    if (!isOtherLocation && !hasAppointmentSelection()) {
-      $('validationBanner').classList.add('hidden');
-      if (typeof triggerAppointmentAutoSearch === 'function') {
-        await triggerAppointmentAutoSearch();
+    if (formMode !== 'sifarish') {
+      const location = $('appointmentLocation');
+      if (!location.value) {
+        location.value = normalizeAppointmentLocation(uiPrefs.defaultAppointmentLocation);
+        syncSearchSelect(location);
       }
-    } else if (isOtherLocation && !hasAppointmentSelection()) {
-      $('appointmentTimeSlot').value = 'Contact Nearest DAO/AAO';
-    }
+      if (!$('appointmentDate').value) {
+        const defaultDate = new Date();
+        defaultDate.setDate(defaultDate.getDate() + 1);
+        if (defaultDate.getDay() === 6) defaultDate.setDate(defaultDate.getDate() + 1);
+        syncAppointmentDateFromAd(formatDateAscii(defaultDate));
+      }
 
-    if (!hasAppointmentSelection()) {
-      $('validationBannerText').textContent =
-        'An appointment slot could not be selected automatically. Choose another date or location from the appointment control in the footer, then review again.';
-      $('validationBanner').classList.remove('hidden');
-      showToast('No available appointment slot was selected. Choose another date or location in the footer.');
-      return false;
+      const isOtherLocation = location.value === '335000D';
+      if (!isOtherLocation && !hasAppointmentSelection()) {
+        $('validationBanner').classList.add('hidden');
+        if (typeof triggerAppointmentAutoSearch === 'function') {
+          await triggerAppointmentAutoSearch();
+        }
+      } else if (isOtherLocation && !hasAppointmentSelection()) {
+        $('appointmentTimeSlot').value = 'Contact Nearest DAO/AAO';
+      }
+
+      if (!hasAppointmentSelection()) {
+        $('validationBannerText').textContent =
+          'An appointment slot could not be selected automatically. Choose another date or location from the appointment control in the footer, then review again.';
+        $('validationBanner').classList.remove('hidden');
+        showToast('No available appointment slot was selected. Choose another date or location in the footer.');
+        return false;
+      }
     }
 
     buildPreview();
@@ -2785,7 +2986,8 @@
     $('prevBtn').style.visibility = '';
     $('prevBtn').classList.remove('hidden');
     $('nextBtn').classList.add('hidden');
-    $('submitBtn').classList.remove('hidden');
+    $('submitBtn').classList.toggle('hidden', formMode === 'sifarish');
+    $('printSifarishBtn').classList.toggle('hidden', formMode !== 'sifarish');
     $('stepNav3').classList.add('active');
     $('stepNav3').classList.remove('done');
     $('stepNav3').querySelector('.step-badge').textContent = '4';
@@ -2801,7 +3003,10 @@
         behavior: uiPrefs.smoothStepScroll ? 'smooth' : 'auto'
       });
     }
-    setTimeout(() => $('submitBtn').focus({ preventScroll: true }), 40);
+    setTimeout(() => {
+      const actionButton = formMode === 'sifarish' ? $('printSifarishBtn') : $('submitBtn');
+      actionButton.focus({ preventScroll: true });
+    }, 40);
     return true;
   }
 
@@ -2863,6 +3068,9 @@
     $('submitBtn').addEventListener('click', () => {
       void handleSubmit(false);
     });
+    $('printSifarishBtn').addEventListener('click', () => {
+      void printSifarishSample();
+    });
     $('printSlipBtn').addEventListener('click', () => window.print());
 
     // Pressing Enter advances through the form, then submits from the review.
@@ -2875,11 +3083,11 @@
 
       e.preventDefault();
       if (previewMode) {
-        $('submitBtn').click();
+        (formMode === 'sifarish' ? $('printSifarishBtn') : $('submitBtn')).click();
       } else if (currentStep < tabs.length - 1) {
         $('nextBtn').click();
       } else {
-        $('submitBtn').click();
+        (formMode === 'sifarish' ? $('printSifarishBtn') : $('submitBtn')).click();
       }
     });
 
@@ -2890,10 +3098,12 @@
       if (document.querySelector('.modal-backdrop:not(.hidden), .app-login-gate:not(.hidden), .app-dialog-backdrop:not(.hidden)')) return;
       const active = document.activeElement;
       if (active && active.closest && active.closest('#regForm')) return;
-      if (active && ['BUTTON', 'A', 'TEXTAREA', 'SELECT', 'INPUT'].includes(active.tagName) && active.id !== 'submitBtn') return;
+      const activeActionId = formMode === 'sifarish' ? 'printSifarishBtn' : 'submitBtn';
+      if (active && ['BUTTON', 'A', 'TEXTAREA', 'SELECT', 'INPUT'].includes(active.tagName) && active.id !== activeActionId) return;
       e.preventDefault();
-      if ($('submitBtn') && !$('submitBtn').disabled) {
-        $('submitBtn').click();
+      const actionButton = $(activeActionId);
+      if (actionButton && !actionButton.disabled) {
+        actionButton.click();
       }
     });
   }
@@ -2930,7 +3140,7 @@
     };
 
     Array.from(form.elements).forEach((el) => {
-      if (!el.name) return;
+      if (!el.name || UI_ONLY_FORM_FIELD_IDS.has(el.id)) return;
       // Ignore secondaryPhone completely for upstream NID submission
       if (el.name === 'secondaryPhone' || el.id === 'secondaryPhone') return;
       if (el.type === 'checkbox') {
@@ -3019,6 +3229,10 @@
   }
 
   async function handleSubmit(referenceRetryUsed = false) {
+    if (formMode === 'sifarish') {
+      showToast('Sifarish forms are prepared for printing only and are not submitted to the NID portal.');
+      return;
+    }
     if (submitInFlight) return;
     if ($('declarationCheck')) $('declarationCheck').checked = true;
 
@@ -3189,7 +3403,7 @@
     const form = $('regForm');
     const data = {};
     Array.from(form.elements).forEach((el) => {
-      if (!el.id) return;
+      if (!el.id || UI_ONLY_FORM_FIELD_IDS.has(el.id)) return;
       if (el.type === 'checkbox') {
         data[el.id] = el.checked;
       } else {
@@ -3197,16 +3411,30 @@
       }
     });
     data._requestNumber = $('requestNumber').value;
+    data._formMode = formMode;
+    if (formMode === 'sifarish' && sifarishDraftId) data._draftId = sifarishDraftId;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
     if (editingContext && editingContext.sourceStatus === 'submitted') {
       showToast('Submitted-record edits are saved when you submit and print; draft saving is disabled.');
       return Promise.resolve(true);
     }
 
-    return upsertStudioRecord('draft', { formData: data, explicitSave: true }).then((saved) => {
+    const saveResult = upsertStudioRecord('draft', { formData: data, explicitSave: true });
+    if (!saveResult) {
+      showToast('Enter applicant details before saving a draft.');
+      return Promise.resolve(false);
+    }
+
+    return saveResult.then((saved) => {
+      if (formMode === 'sifarish' && data._draftId) {
+        sifarishDraftId = data._draftId;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      }
       showToast(
         saved
-          ? `Saved as Draft (In Progress) · Ref ${$('requestNumber').value}`
+          ? (formMode === 'sifarish'
+            ? 'Sifarish draft saved.'
+            : `Saved as Draft (In Progress) · Ref ${$('requestNumber').value}`)
           : 'Draft is stored in this browser, but the database save failed.'
       );
       return saved;
@@ -3215,6 +3443,8 @@
 
   function applyFormDataObject(data) {
     if (!data || typeof data !== 'object') return;
+    setFormMode(data._formMode);
+    sifarishDraftId = formMode === 'sifarish' ? String(data._draftId || '') : '';
     if (data._requestNumber || data.requestNumber) {
       $('requestNumber').value = data._requestNumber || data.requestNumber;
       updateWorkspaceTopbarSize();
@@ -3242,7 +3472,7 @@
     });
 
     Object.entries(data).forEach(([id, val]) => {
-      if (id.startsWith('_')) return;
+      if (id.startsWith('_') || UI_ONLY_FORM_FIELD_IDS.has(id)) return;
       const el = $(id);
       if (!el) return;
       if (el.type === 'checkbox') {
@@ -3296,7 +3526,7 @@
     return formatDateAscii(dt);
   }
 
-  function clearAllFormFields(keepRequestNumber = false, showMessage = true) {
+  function clearAllFormFields(keepRequestNumber = false, showMessage = true, generateReference = true) {
     localStorage.removeItem(STORAGE_KEY);
     if (keepRequestNumber !== true) {
       editingContext = null;
@@ -3312,7 +3542,7 @@
         });
       });
     });
-    $('requestNumber').value = preservedReq || generateRequestNumber();
+    $('requestNumber').value = preservedReq || (generateReference ? generateRequestNumber() : '');
     updateWorkspaceTopbarSize();
     $('fatherStatus').value = '1';
     $('appointmentLocation').value = normalizeAppointmentLocation(uiPrefs.defaultAppointmentLocation);
@@ -3427,9 +3657,10 @@
     }
   }
 
-  async function triggerAutoOtpOnExpiry(reasonMessage = '', afterVerifyCallback = null) {
+  async function triggerAutoOtpOnExpiry(reasonMessage = '', afterVerifyCallback = null, closeFormOnCancel = false) {
     pendingAfterOtpCallback = typeof afterVerifyCallback === 'function' ? afterVerifyCallback : null;
     requireOtpEntryLock = true;
+    closeFormOnOtpCancel = closeFormOnCancel;
     setPortalVerified(false, { sessionToken: '' });
 
     const candidateMob = ($('mobilePhone').value || portalSession.mobileNumber || $('otpMobileInput').value || '')
@@ -3596,6 +3827,7 @@
             $('mobilePhone').value = mob;
           }
           requireOtpEntryLock = false;
+          closeFormOnOtpCancel = false;
           setOtpStatus(data.message || 'Portal session started!', 'success');
           showToast(data.message || 'Portal session verified!');
           const resumeCb = pendingAfterOtpCallback;
@@ -3603,7 +3835,7 @@
           setTimeout(() => {
             closeModal('otpModal');
             if (typeof resumeCb === 'function') {
-              resumeCb();
+              resumeCb(data.requestNumber || '');
             }
           }, 450);
         } catch (err) {
@@ -4006,11 +4238,13 @@
     const data = {};
     if (!form) return data;
     Array.from(form.elements).forEach((el) => {
-      if (!el.id) return;
+      if (!el.id || UI_ONLY_FORM_FIELD_IDS.has(el.id)) return;
       if (el.type === 'checkbox') data[el.id] = el.checked;
       else data[el.id] = el.value;
     });
     data._requestNumber = $('requestNumber') ? $('requestNumber').value : '';
+    data._formMode = formMode;
+    if (formMode === 'sifarish' && sifarishDraftId) data._draftId = sifarishDraftId;
     return data;
   }
 
@@ -4026,7 +4260,8 @@
   function upsertStudioRecord(status, extra = {}) {
     const formData = extra.formData || snapshotCurrentFormValues();
     const reqNo = String(formData._requestNumber || ($('requestNumber') && $('requestNumber').value) || '').trim();
-    if (!reqNo) return;
+    const isSifarish = formData._formMode === 'sifarish';
+    if (!reqNo && !isSifarish) return;
     if (status === 'draft' && !hasMeaningfulFormData(formData)) {
       renderDashboard();
       return;
@@ -4042,11 +4277,16 @@
     if (editingContext && editingContext.sourceId) {
       existingIdx = records.findIndex((r) => r.id === editingContext.sourceId);
     }
-    if (existingIdx < 0) {
+    if (existingIdx < 0 && isSifarish && formData._draftId) {
+      existingIdx = records.findIndex((r) => r.id === formData._draftId);
+    }
+    if (existingIdx < 0 && reqNo) {
       existingIdx = records.findIndex((r) => r.requestNumber === reqNo);
     }
 
     const existing = existingIdx >= 0 ? records[existingIdx] : null;
+    const recordId = existing ? existing.id : `rec_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    if (isSifarish) formData._draftId = recordId;
     const prevUpdates = existing && Array.isArray(existing.updates) ? existing.updates.slice() : [];
     const baseline =
       editingContext && editingContext.baselineFormData
@@ -4087,8 +4327,9 @@
     const apLocLabel = locObj ? locObj[1].split(' / ')[0] : formData.appointmentLocation || '';
 
     const record = {
-      id: existing ? existing.id : `rec_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      id: recordId,
       requestNumber: reqNo,
+      formMode: isSifarish ? 'sifarish' : 'standard',
       status,
       createdAt: existing
         ? existing.createdAt || existing.registeredAt ||
@@ -4523,8 +4764,9 @@
   }
 
   function getRecordColumnValue(record, key) {
+    const isSifarish = isSifarishRecord(record);
     const values = {
-      reference: `<span class="ref-code-badge">${escapeHtml(record.requestNumber || '—')}</span>`,
+      reference: `<span class="ref-code-badge">${escapeHtml(record.requestNumber || '—')}</span>${isSifarish ? '<span class="sifarish-type-pill">Sifarish Form</span>' : ''}`,
       applicant: escapeHtml(record.applicantNameEn || '(Unnamed)'),
       applicantNp: escapeHtml(record.applicantNameNp || '—'),
       dob: escapeHtml(record.dobLoc || (record.dob ? NU.adToBs(record.dob) : '') || '—'),
@@ -4534,9 +4776,13 @@
       appointment: `<div class="table-primary-value">${escapeHtml(record.appointmentLocationLabel || 'Office not selected')}</div><div class="table-secondary-value">${escapeHtml([record.appointmentDateBs, record.appointmentTimeSlot].filter(Boolean).join(' · ') || 'No appointment selected')}</div>`,
       created: formatDateWithDaysAgoCell(getRecordCreatedAt(record)),
       updated: formatDateWithDaysAgoCell(record.updatedAt),
-      activity: `<span class="activity-pill">${escapeHtml(record.status === 'submitted' ? 'Submitted' : 'Draft saved')}</span>`
+      activity: `${isSifarish ? '<span class="sifarish-type-pill">Sifarish Form</span>' : ''}<span class="activity-pill">${escapeHtml(record.status === 'submitted' ? 'Submitted' : 'Draft saved')}</span>`
     };
     return values[key] || '—';
+  }
+
+  function isSifarishRecord(record) {
+    return record?.formMode === 'sifarish' || record?.formData?._formMode === 'sifarish';
   }
 
   function renderRecordDetails(record) {
@@ -4701,7 +4947,7 @@
     document.querySelector('.stepper').classList.toggle('hidden', !showForm);
     $('formActionControls').classList.toggle('hidden', !showForm);
     if ($('navReferenceWrap')) {
-      $('navReferenceWrap').classList.toggle('hidden', !showForm);
+      $('navReferenceWrap').classList.toggle('hidden', !showForm || formMode === 'sifarish');
     }
     updateWorkspaceTopbarSize();
     if ($('footerAppointmentBtn')) {
@@ -4896,7 +5142,11 @@
 
   let isDirectPrinting = false;
 
-  function printReceiptDirectly(html, { returnToDashboard = true, onAfterPrint = null } = {}) {
+  function printReceiptDirectly(html, {
+    returnToDashboard = true,
+    onAfterPrint = null,
+    fallbackToNewWindow = true
+  } = {}) {
     if (isDirectPrinting) return;
     isDirectPrinting = true;
     const rawHtml = String(html || '').trim() || buildClientFallbackReceiptHtml($('requestNumber')?.value || '');
@@ -4963,7 +5213,11 @@
       const win = frame.contentWindow;
       if (!win) {
         isDirectPrinting = false;
-        if (!openReceiptInNewWindow(cleanHtml)) showToast('Unable to open printer dialog.');
+        if (fallbackToNewWindow) {
+          if (!openReceiptInNewWindow(cleanHtml)) showToast('Unable to open printer dialog.');
+        } else {
+          showToast('Unable to open printer dialog.');
+        }
         finishPrint();
         return;
       }
@@ -4985,7 +5239,11 @@
           }
         } catch {
           isDirectPrinting = false;
-          openReceiptInNewWindow(cleanHtml);
+          if (fallbackToNewWindow) {
+            openReceiptInNewWindow(cleanHtml);
+          } else {
+            showToast('Unable to open printer dialog.');
+          }
           finishPrint();
         }
       }, 80);
@@ -5584,6 +5842,7 @@
       if (pendingUniversalPin && pendingUniversalPin.source === 'records') {
         return String(r.id) === String(pendingUniversalPin.id);
       }
+      if (dashStatusFilter === 'sifarish' && !isSifarishRecord(r)) return false;
       if (dashStatusFilter === 'draft' && r.status === 'submitted') return false;
       if (dashStatusFilter === 'submitted' && r.status !== 'submitted') return false;
 
@@ -5636,6 +5895,7 @@
 
     const allDraftCount = records.filter((r) => r.status === 'draft').length;
     const allSubmittedCount = records.filter((r) => r.status === 'submitted').length;
+    const allSifarishCount = records.filter(isSifarishRecord).length;
 
     if ($('dashboardBadge')) $('dashboardBadge').textContent = String(records.length);
     if ($('dashTotalCount')) $('dashTotalCount').textContent = String(records.length);
@@ -5644,6 +5904,7 @@
     if ($('dashSubmittedCount')) $('dashSubmittedCount').textContent = String(allSubmittedCount);
     if ($('draftBadgeCount')) $('draftBadgeCount').textContent = String(allDraftCount);
     if ($('submittedBadgeCount')) $('submittedBadgeCount').textContent = String(allSubmittedCount);
+    if ($('sifarishBadgeCount')) $('sifarishBadgeCount').textContent = String(allSifarishCount);
     if ($('dashAnalysisCount')) {
       $('dashAnalysisCount').textContent = String(countRecordsForToday(records, 'records'));
     }
@@ -5653,7 +5914,7 @@
     tbody.innerHTML = '';
     const visibleColumns = normalizeTableColumns(uiPrefs.tableColumns);
     const recBtnPrefs = normalizeActionButtons(uiPrefs.actionButtons).records;
-    const showRecordActionsCol = RECORD_ACTION_BUTTONS.some(({ key }) => Boolean(recBtnPrefs[key]));
+    const showRecordActionsCol = RECORD_ACTION_BUTTONS.some(({ key }) => Boolean(recBtnPrefs[key])) || filtered.some(isSifarishRecord);
     const tableHead = $('unifiedRecordsHead');
     if (tableHead) {
       tableHead.innerHTML = `<tr>${bulkSelectMode ? '<th scope="col" class="bulk-select-cell"><input type="checkbox" id="selectVisibleRecords" aria-label="Select visible records" /></th>' : ''}${visibleColumns.map((key) => {
@@ -5670,17 +5931,21 @@
 
     filtered.forEach((rec) => {
       const isDone = rec.status === 'submitted';
+      const isSifarish = isSifarishRecord(rec);
       const tr = document.createElement('tr');
       const fullName = rec.applicantNameEn || rec.applicantNameNp || '(Unnamed)';
       const isPinTarget = pendingUniversalPin && pendingUniversalPin.source === 'records' && String(rec.id) === String(pendingUniversalPin.id);
-      tr.className = `record-row ${isDone ? 'status-row-done' : 'status-row-draft'}${isPinTarget ? ' us-jumped-target' : ''}`;
+      tr.className = `record-row ${isDone ? 'status-row-done' : 'status-row-draft'}${isSifarish ? ' sifarish-row' : ''}${isPinTarget ? ' us-jumped-target' : ''}`;
       tr.dataset.recordStatus = isDone ? 'done' : 'in-progress';
+      tr.dataset.recordType = isSifarish ? 'sifarish' : 'standard';
       const actionsHtml = showRecordActionsCol
         ? `<td data-column="actions" class="record-actions-cell">
-          ${recBtnPrefs.view ? '<button type="button" class="btn-secondary btn-sm dash-view-btn">View Details</button>' : ''}
           ${recBtnPrefs.edit ? '<button type="button" class="btn-primary btn-sm dash-edit-btn">Edit</button>' : ''}
-          ${recBtnPrefs.updates ? '<button type="button" class="btn-secondary btn-sm dash-updates-btn">Updates</button>' : ''}
+          ${isSifarish ? '<button type="button" class="btn-secondary btn-sm dash-sifarish-print-btn" title="Print Sifarish draft">Print</button>' : ''}
           ${isDone && recBtnPrefs.receipt ? '<button type="button" class="btn-secondary btn-sm dash-receipt-btn">Print</button>' : ''}
+          ${isSifarish ? '<button type="button" class="btn-success btn-sm dash-complete-btn">Complete it</button>' : ''}
+          ${recBtnPrefs.view ? '<button type="button" class="btn-secondary btn-sm dash-view-btn">View Details</button>' : ''}
+          ${recBtnPrefs.updates ? '<button type="button" class="btn-secondary btn-sm dash-updates-btn">Updates</button>' : ''}
           ${isDone && recBtnPrefs.prevoter ? '<button type="button" class="btn-secondary btn-sm dash-prevoter-btn" title="Add to Pre Voterlist &amp; print Voterlist slip">+ Pre Voterlist</button>' : ''}
           ${recBtnPrefs.delete ? '<button type="button" class="btn-outline btn-sm dash-delete-btn" title="Delete record">Delete</button>' : ''}
         </td>`
@@ -5689,6 +5954,14 @@
 
       tr.querySelector('.dash-view-btn')?.addEventListener('click', () => renderRecordDetails(rec));
       tr.querySelector('.dash-edit-btn')?.addEventListener('click', () => editRecordWithNewReference(rec));
+      tr.querySelector('.dash-complete-btn')?.addEventListener('click', (event) => {
+        event.stopPropagation();
+        void completeSifarishRecord(rec, event.currentTarget);
+      });
+      tr.querySelector('.dash-sifarish-print-btn')?.addEventListener('click', (event) => {
+        event.stopPropagation();
+        void printSifarishSample(rec.formData || {});
+      });
       tr.querySelector('.dash-updates-btn')?.addEventListener('click', () => renderRecordDetailsView(rec, 'updates'));
       tr.querySelector('.record-select-checkbox')?.addEventListener('change', (event) => {
         const id = String(rec.id);
@@ -6227,8 +6500,8 @@
       const pvActionsHtml = showPvActionsCol
         ? `<td class="record-actions-cell">
           ${pvBtnPrefs.edit ? '<button type="button" class="btn-primary btn-sm pv-open-btn">Edit</button>' : ''}
-          ${pvBtnPrefs.qr ? `<a href="${escapeHtml(qrHref)}" target="_blank" rel="noopener noreferrer" class="btn-secondary btn-sm pv-action-link pv-visit-qr-btn">QR ↗</a>` : ''}
           ${pvBtnPrefs.print ? '<button type="button" class="btn-secondary btn-sm pv-print-btn">Print</button>' : ''}
+          ${pvBtnPrefs.qr ? `<a href="${escapeHtml(qrHref)}" target="_blank" rel="noopener noreferrer" class="btn-secondary btn-sm pv-action-link pv-visit-qr-btn">QR ↗</a>` : ''}
           ${pvBtnPrefs.delete ? '<button type="button" class="btn-outline btn-sm pv-delete-btn" title="Delete Pre-Voterlist record">Delete</button>' : ''}
         </td>`
         : '';
@@ -6645,8 +6918,104 @@
     }
   }
 
+  async function completeSifarishRecord(record, button) {
+    if (!isSifarishRecord(record)) return;
+    const previousLabel = button ? button.textContent : '';
+    if (button) {
+      button.disabled = true;
+      button.textContent = 'Getting Ref...';
+    }
+
+    try {
+      showToast('Requesting a reference number to complete this Sifarish form...');
+      const { status, ok, data } = await requestNewEnrollmentReference();
+      if (status === 401) {
+        triggerAutoOtpOnExpiry(
+          data.error || 'Verify OTP to get a reference and complete this Sifarish form.',
+          () => { void completeSifarishRecord(record); }
+        );
+        return;
+      }
+      if (!ok || !data.ok || !data.requestNumber) {
+        showToast(data.error || 'Could not obtain a reference number. The Sifarish draft is unchanged.');
+        return;
+      }
+
+      const appointmentDate = new Date();
+      appointmentDate.setDate(appointmentDate.getDate() + 1);
+      if (appointmentDate.getDay() === 6) appointmentDate.setDate(appointmentDate.getDate() + 1);
+      const appointmentDateAd = formatDateAscii(appointmentDate);
+      const formData = {
+        ...(record.formData || {}),
+        _formMode: 'standard',
+        _requestNumber: data.requestNumber,
+        appointmentDate: appointmentDateAd,
+        appointmentDateBs: NU.toDevanagariDigits(NU.adToBs(appointmentDateAd) || ''),
+        appointmentLocation: normalizeAppointmentLocation(
+          (record.formData && record.formData.appointmentLocation) || uiPrefs.defaultAppointmentLocation
+        ),
+        appointmentTimeSlot: ''
+      };
+      delete formData._draftId;
+      editingContext = {
+        sourceId: record.id,
+        sourceRequestNumber: record.requestNumber || '',
+        sourceStatus: record.status,
+        baselineFormData: { ...(record.formData || {}) }
+      };
+      persistEditingContext();
+      sifarishDraftId = '';
+      formStarted = true;
+
+      applyFormDataObject(formData);
+      applyFreshReferenceResponse(data);
+      $('appointmentTimeSlot').value = '';
+      $('selectedSlotSummary').classList.add('hidden');
+      syncAppointmentDateFromAd(appointmentDateAd);
+
+      $('dashboard_show_hide').classList.add('hidden');
+      showDashboardView(false);
+      maxVisitedStep = tabs.length - 1;
+      goToStep(0);
+      if (typeof triggerAppointmentAutoSearch === 'function') {
+        void triggerAppointmentAutoSearch();
+      }
+      showToast(`Sifarish draft opened as a full enrollment form · Ref ${data.requestNumber}`);
+    } catch (error) {
+      showToast(`Could not complete the Sifarish form: ${error.message}`);
+    } finally {
+      if (button) {
+        button.disabled = false;
+        button.textContent = previousLabel;
+      }
+    }
+  }
+
   async function editRecordWithNewReference(record) {
     if (!record) return;
+    if (record.formMode === 'sifarish' || record.formData?._formMode === 'sifarish') {
+      clearAllFormFields(false, false, false);
+      formStarted = true;
+      sifarishDraftId = String(record.id || '');
+      editingContext = {
+        sourceId: record.id,
+        sourceRequestNumber: '',
+        sourceStatus: record.status,
+        baselineFormData: { ...(record.formData || {}) }
+      };
+      persistEditingContext();
+      applyFormDataObject({
+        ...(record.formData || {}),
+        _formMode: 'sifarish',
+        _draftId: record.id,
+        _requestNumber: ''
+      });
+      showDashboardView(false);
+      maxVisitedStep = tabs.length - 1;
+      goToStep(0);
+      showToast('Sifarish draft opened. Review and print when ready.');
+      return;
+    }
     try {
       showToast(
         record.status === 'submitted'
@@ -6720,10 +7089,12 @@
     }
   }
 
-  async function startFreshNewEnrollment() {
+  async function startFreshNewEnrollment(mode = 'standard') {
+    setFormMode(mode);
+    sifarishDraftId = '';
     editingContext = null;
     persistEditingContext();
-    clearAllFormFields(false);
+    clearAllFormFields(false, false, false);
     formStarted = true;
     $('appointmentLocation').value = normalizeAppointmentLocation(uiPrefs.defaultAppointmentLocation);
     syncSearchSelect($('appointmentLocation'));
@@ -6732,24 +7103,39 @@
     if (appointmentDate.getDay() === 6) appointmentDate.setDate(appointmentDate.getDate() + 1);
     syncAppointmentDateFromAd(formatDateAscii(appointmentDate));
     showDashboardView(false);
-    if (portalSession.verified) {
-      try {
-        const { status, ok, data } = await requestNewEnrollmentReference();
-        if (status === 401) {
-          triggerAutoOtpOnExpiry('Session expired — enter OTP to start a new enrollment.', () => startFreshNewEnrollment());
-          return;
-        }
-        if (ok && data.ok && data.requestNumber) {
-          if (Array.isArray(data.holidays)) addPortalHolidays(data.holidays);
-          $('requestNumber').value = data.requestNumber;
-          updateWorkspaceTopbarSize();
-          if (typeof triggerAppointmentAutoSearch === 'function') triggerAppointmentAutoSearch();
-          showToast(`New Enrollment ready · Reference No. ${data.requestNumber}`);
-          return;
-        }
-      } catch {
-        showToast('Portal reference could not be fetched. Starting a local draft; verify the portal session before submitting.');
+    if (formMode === 'sifarish') {
+      return;
+    }
+
+    const applyOtpReference = (requestNumber) => {
+      if (!requestNumber) {
+        showToast('OTP verified, but the portal did not return a reference. Use the reference refresh button to try again.');
+        return;
       }
+      $('requestNumber').value = requestNumber;
+      updateWorkspaceTopbarSize();
+      if (typeof triggerAppointmentAutoSearch === 'function') triggerAppointmentAutoSearch();
+      showToast(`New Enrollment ready · Reference No. ${requestNumber}`);
+    };
+    const requireOtp = (message) => {
+      triggerAutoOtpOnExpiry(message, applyOtpReference, true);
+    };
+
+    try {
+      const { status, ok, data } = await requestNewEnrollmentReference();
+      if (status === 401) {
+        requireOtp(data.error || 'Verify OTP to get a reference from the NID portal.');
+        return;
+      }
+      if (!ok || !data.ok || !data.requestNumber) {
+        requireOtp(data.error || 'A reference could not be obtained. Verify OTP to continue.');
+        return;
+      }
+      applyFreshReferenceResponse(data);
+      if (typeof triggerAppointmentAutoSearch === 'function') triggerAppointmentAutoSearch();
+      showToast(`New Enrollment ready · Reference No. ${data.requestNumber}`);
+    } catch (error) {
+      requireOtp(`Could not get a reference from the NID portal: ${error.message}. Verify OTP to continue.`);
     }
   }
 
@@ -7429,6 +7815,9 @@
     if ($('newEnrollmentBtn')) {
       $('newEnrollmentBtn').addEventListener('click', startFreshNewEnrollment);
     }
+    if ($('sifarishEnrollmentBtn')) {
+      $('sifarishEnrollmentBtn').addEventListener('click', () => startFreshNewEnrollment('sifarish'));
+    }
     if ($('dashboardSearchInput')) {
       $('dashboardSearchInput').addEventListener('input', () => {
         pendingUniversalPin = null;
@@ -7547,6 +7936,10 @@
     });
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
+      if ($('otpModal') && !$('otpModal').classList.contains('hidden') && closeFormOnOtpCancel) {
+        cancelNewEnrollmentOtp();
+        return;
+      }
       if ($('universalSearchModal') && !$('universalSearchModal').classList.contains('hidden')) {
         closeModal('universalSearchModal');
         return;
@@ -7631,10 +8024,31 @@
   function setupDraftAndModals() {
     setupOtpModal();
     setupDashboard();
+    const simOwned = $('simOwnedByMe');
+    const simNotOwned = $('simNotOwnedByMe');
+    const simOwnershipNote = $('simOwnershipNote');
+    const updateSimOwnership = (changed) => {
+      if (changed === simOwned) {
+        if (simOwned.checked) simNotOwned.checked = false;
+        else if (!simNotOwned.checked) simOwned.checked = true;
+      } else if (changed === simNotOwned) {
+        if (simNotOwned.checked) simOwned.checked = false;
+        else if (!simOwned.checked) simNotOwned.checked = true;
+      }
+      simOwnershipNote.classList.toggle('hidden', !simNotOwned.checked);
+    };
+    simOwned.addEventListener('change', () => updateSimOwnership(simOwned));
+    simNotOwned.addEventListener('change', () => updateSimOwnership(simNotOwned));
+    $('regForm').addEventListener('reset', () => {
+      setTimeout(updateSimOwnership, 0);
+    });
+    updateSimOwnership();
     if ($('homeNavBtn')) {
       $('homeNavBtn').addEventListener('click', () => {
         previewMode = false;
         formStarted = false;
+        setFormMode('standard');
+        sifarishDraftId = '';
         $('regForm').classList.remove('is-preview-mode');
         $('preview').classList.remove('active');
         $('preview').hidden = true;
@@ -7647,15 +8061,22 @@
       if (!saved) return;
       formStarted = false;
       clearAllFormFields(false, false);
+      setFormMode('standard');
+      sifarishDraftId = '';
       setWorkspaceTab('records');
     });
     if ($('refreshFormBtn')) {
-      $('refreshFormBtn').addEventListener('click', () => clearAllFormFields(false));
+      $('refreshFormBtn').addEventListener('click', () => {
+        clearAllFormFields(false, true, formMode !== 'sifarish');
+        sifarishDraftId = '';
+      });
     }
     if ($('closeFormBtn')) {
       $('closeFormBtn').addEventListener('click', () => {
         previewMode = false;
         formStarted = false;
+        setFormMode('standard');
+        sifarishDraftId = '';
         editingContext = null;
         persistEditingContext();
         $('regForm').classList.remove('is-preview-mode');
@@ -7669,6 +8090,16 @@
 
     // Clear invalid state immediately when user edits a field
     $('regForm').addEventListener('input', (e) => {
+      if (e.target.id === 'mobilePhone') {
+        const mobile = e.target;
+        mobile.value = NU.toAsciiDigits(mobile.value).replace(/\D/g, '').slice(0, 10);
+        if (!mobile.value || mobile.value.length === 10) {
+          clearFieldError(mobile);
+        } else {
+          setFieldError(mobile, 'Mobile number should be 10 digits.');
+        }
+        return;
+      }
       if (e.target.id === 'dobLoc' || e.target.id === 'dob' || e.target.id === 'ccIssuingDateLoc') {
         if (e.target.classList.contains('is-invalid')) {
           const msg = e.target.closest('.field-group')?.querySelector('.field-error')?.textContent || '';
@@ -7741,12 +8172,22 @@
     $('refreshRequestBtn').addEventListener('click', refreshCurrentReference);
 
     document.querySelectorAll('[data-close-modal]').forEach((btn) => {
-      btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
+      btn.addEventListener('click', () => {
+        if (btn.dataset.closeModal === 'otpModal' && closeFormOnOtpCancel) {
+          cancelNewEnrollmentOtp();
+          return;
+        }
+        closeModal(btn.dataset.closeModal);
+      });
     });
 
     document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
       backdrop.addEventListener('click', (e) => {
         if (e.target === backdrop) {
+          if (backdrop.id === 'otpModal' && closeFormOnOtpCancel) {
+            cancelNewEnrollmentOtp();
+            return;
+          }
           if (backdrop.id === 'otpModal' && requireOtpEntryLock) {
             if ($('otpBox1')) $('otpBox1').focus();
             showToast('Please enter the 4-digit OTP to continue.');
@@ -7764,6 +8205,14 @@
 
   function closeModal(id) {
     $(id).classList.add('hidden');
+  }
+
+  function cancelNewEnrollmentOtp() {
+    closeFormOnOtpCancel = false;
+    requireOtpEntryLock = false;
+    pendingAfterOtpCallback = null;
+    closeModal('otpModal');
+    if ($('closeFormBtn')) $('closeFormBtn').click();
   }
 
   // ==================== BOOTSTRAP ====================

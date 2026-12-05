@@ -29,6 +29,24 @@ function isValidHttpUrl(str) {
   }
 }
 
+function normalizePreVoterIdentifier(value) {
+  const devanagariDigits = '०१२३४५६७८९';
+  return String(value || '')
+    .normalize('NFKC')
+    .replace(/[०-९]/g, (digit) => String(devanagariDigits.indexOf(digit)))
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
+
+function findCitizenshipDuplicate(records, citizenshipNo, excludedId = '') {
+  const normalizedCitizenshipNo = normalizePreVoterIdentifier(citizenshipNo);
+  if (!normalizedCitizenshipNo) return null;
+  return records.find((record) =>
+    String(record._id || record.id || '') !== String(excludedId) &&
+    normalizePreVoterIdentifier(record.citizenshipNo) === normalizedCitizenshipNo
+  ) || null;
+}
+
 function enrichPreVoterRecord(rec, origin) {
   if (!rec) return null;
   const qrPath = `/v/${rec.token}`;
@@ -98,7 +116,18 @@ async function handlePreVoterlist(req, res) {
     }
 
     try {
-      const existing = await getPreVoterRecordByRequestNumber(reqNo);
+      const records = await listPreVoterRecordsFromDb();
+      const normalizedRequestNumber = normalizePreVoterIdentifier(reqNo);
+      const existing = (normalizedRequestNumber && records.find((record) =>
+        normalizePreVoterIdentifier(record.requestNumber) === normalizedRequestNumber
+      )) || await getPreVoterRecordByRequestNumber(reqNo);
+      const citizenshipNo = payload.citizenshipNo || payload.ccNumberLoc || '';
+      if (findCitizenshipDuplicate(records, citizenshipNo, existing && (existing._id || existing.id))) {
+        return sendJson(res, 409, {
+          ok: false,
+          error: 'This citizenship number is already registered in another Pre-Voterlist record.'
+        });
+      }
       const doc = buildPreVoterDocument(payload, existing);
       if (existing) {
         const changed = computePreVoterChangedFields(existing, doc);
@@ -184,6 +213,14 @@ async function handlePreVoterlist(req, res) {
           ? normalizedQrRedirect
           : ((existingRecord.qrRedirectUrl && String(existingRecord.qrRedirectUrl).trim()) || '-'),
       };
+
+      const records = await listPreVoterRecordsFromDb();
+      if (findCitizenshipDuplicate(records, nextFields.citizenshipNo, id)) {
+        return sendJson(res, 409, {
+          ok: false,
+          error: 'This citizenship number is already registered in another Pre-Voterlist record.'
+        });
+      }
 
       const changedFields = computePreVoterChangedFields(existingRecord, nextFields);
       const note = String(body.note || '').trim();

@@ -271,7 +271,7 @@ function renderScanStatusPage(record, token) {
         <h2>${hasNin ? 'Update NID / NIN Number' : 'Enter NID / NIN Number'}</h2>
         <div class="field">
           <label for="ninNumberInput">NID / NIN Number *</label>
-          <input type="text" id="ninNumberInput" required inputmode="numeric" maxlength="13" value="${escapeHtml(record.ninNumber || '')}" placeholder="e.g. 199-018-866-8" />
+          <input type="text" id="ninNumberInput" required inputmode="numeric" autocomplete="off" value="${escapeHtml(record.ninNumber || '')}" placeholder="e.g. 199-018-866-8" />
         </div>
         <div class="field">
           <label for="confirmUpdateInput">Type <strong>UPDATE</strong> to confirm *</label>
