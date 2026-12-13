@@ -299,6 +299,10 @@ async function handlePreVoterlist(req, res) {
 
       const updated = await updatePreVoterRecordFields(id, {
         ...nextFields,
+        VoterlistServerRegisteredStatus:
+          String(existingRecord.VoterlistServerRegisteredStatus || '').trim().toLowerCase() === 'done'
+            ? 'Done'
+            : 'Not Done',
         status: nextFields.ninNumber ? 'nin_updated' : 'pending_nin',
         updates: prevUpdates,
         createdByDevice: getRecordedCreatorDevice(existingRecord),
@@ -408,6 +412,10 @@ async function handlePreVoterlistUpdate(req, res) {
 
     const updates = {
       ninNumber,
+      VoterlistServerRegisteredStatus:
+        String(existing.VoterlistServerRegisteredStatus || '').trim().toLowerCase() === 'done'
+          ? 'Done'
+          : 'Not Done',
       status: 'nin_updated',
       qrRedirectUrl: nextFields.qrRedirectUrl,
       updates: prevUpdates,

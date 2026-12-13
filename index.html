@@ -191,14 +191,14 @@
           <span class="stat-meta">Saved in prevoterlist collection</span>
         </div>
         <div class="dash-stat-card stat-draft">
-          <span class="stat-label">Pending NID / NIN</span>
+          <span class="stat-label">Pending Voterlist Registration</span>
           <strong class="stat-value" id="pvPendingCount">0</strong>
-          <span class="stat-meta">Waiting for NIN assignment</span>
+          <span class="stat-meta">NIN or server registration still pending</span>
         </div>
         <div class="dash-stat-card stat-submitted">
-          <span class="stat-label">NIN Updated</span>
+          <span class="stat-label">Voterlist Server Registered</span>
           <strong class="stat-value" id="pvUpdatedCount">0</strong>
-          <span class="stat-meta">Verified &amp; dynamic QR active</span>
+          <span class="stat-meta">NIN entered and server registration done</span>
         </div>
         <button type="button" class="dash-stat-card stat-analysis" id="pvAnalysisCard" title="Open Fullscreen Pre Voterlist Analysis">
           <span class="stat-label">Analysis</span>
@@ -210,8 +210,8 @@
       <div class="dash-filter-bar pv-filter-bar">
         <div class="dash-status-tabs" id="pvStatusTabs" role="tablist" aria-label="Filter Pre Voterlist by NIN status">
           <button type="button" class="dash-tab" data-pv-filter="all">All <span id="pvTabAllCount">0</span></button>
-          <button type="button" class="dash-tab active" data-pv-filter="pending_nin">Pending NIN <span id="pvTabPendingCount">0</span></button>
-          <button type="button" class="dash-tab" data-pv-filter="nin_updated">NIN Updated <span id="pvTabUpdatedCount">0</span></button>
+          <button type="button" class="dash-tab active" data-pv-filter="pending_nin">Pending Registration <span id="pvTabPendingCount">0</span></button>
+          <button type="button" class="dash-tab" data-pv-filter="nin_updated">Server Registered <span id="pvTabUpdatedCount">0</span></button>
         </div>
         <div class="dash-filter-search">
           <label for="pvSearchInput"><span>Search Pre Voterlist</span></label>
@@ -252,7 +252,7 @@
               <tr>
                 <th scope="col">Reference No.</th>
                 <th scope="col">Applicant</th>
-                <th scope="col">NID / NIN</th>
+                <th scope="col">Registration Status / NID / NIN</th>
                 <th scope="col">DOB &amp; Mobile</th>
                 <th scope="col">Registered Date</th>
                 <th scope="col">Updated Date</th>
@@ -1896,7 +1896,10 @@
                     <span class="settings-eyebrow">NID / NIN ASSIGNMENT</span>
                     <h3>Update NID / NIN Number</h3>
                   </div>
-                  <span id="pvModalNinStatusBadge" class="status-pill nin-pending">NIN Not Entered</span>
+                  <div class="pv-modal-status-badges">
+                    <span id="pvModalNinStatusBadge" class="status-pill nin-pending">NIN Not Entered</span>
+                    <span id="pvModalServerStatusBadge" class="status-pill nin-pending">Server Not Done</span>
+                  </div>
                 </div>
                 <div class="field-group">
                   <label for="pvFieldNinNumber"><span>NID / NIN Number (राष्ट्रिय परिचयपत्र नं.)</span></label>

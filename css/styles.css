@@ -7672,6 +7672,13 @@ body.is-records-view .dashboard-view {
   color: #134e4a;
 }
 
+.pv-modal-status-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 .pv-edit-section h3 {
   margin: 0 0 12px;
   font-size: 14.5px;

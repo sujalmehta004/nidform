@@ -5135,19 +5135,25 @@
     $('recordDetailsModal').classList.remove('hidden');
   }
 
+  function isVoterlistServerRegistered(record) {
+    return String(record && record.VoterlistServerRegisteredStatus || '').trim().toLowerCase() === 'done';
+  }
+
   function renderPreVoterDetailsView(record, view = 'overview') {
     activeRecordDetails = record;
     activeRecordDetailsSource = 'prevoterlist';
     const formData = record.formData && typeof record.formData === 'object' ? record.formData : {};
     const updates = Array.isArray(record.updates) ? record.updates : [];
     const hasNin = Boolean(String(record.ninNumber || '').trim());
+    const isRegistered = isVoterlistServerRegistered(record);
+    const isComplete = isRegistered && hasNin;
     const createdByDevice = record.createdByDevice || getUpdateDeviceAudit(updates[updates.length - 1]);
     const lastUpdatedByDevice = record.lastUpdatedByDevice || getUpdateDeviceAudit(updates[0]);
     const title = record.applicantNameEn || record.applicantNameNp || 'Pre-Voterlist Record';
 
     $('recordDetailsTitle').textContent = title;
     $('recordDetailsSubtitle').innerHTML = `
-      <span class="record-details-status ${hasNin ? 'is-submitted' : 'is-draft'}">${hasNin ? 'NIN Updated' : 'NIN Pending'}</span>
+      <span class="record-details-status ${isComplete ? 'is-submitted' : 'is-draft'}">${isComplete ? 'Voterlist Server Registered' : 'Pending Voterlist Registration'}</span>
       <span class="record-details-reference">Reference ${escapeHtml(record.requestNumber || '—')}</span>`;
     document.querySelectorAll('[data-record-view]').forEach((button) => {
       button.classList.toggle('active', button.dataset.recordView === view);
@@ -5177,7 +5183,8 @@
       const contactRows = [
         ['Mobile number', record.mobilePhone],
         ['NID / NIN', record.ninNumber],
-        ['Status', hasNin ? 'NIN Updated' : 'Pending NIN'],
+        ['NIN status', hasNin ? 'NIN Updated' : 'NIN Pending'],
+        ['Voterlist server registration', isRegistered ? 'Done' : 'Not Done'],
         ['Last updated', formatRecordDate(record.updatedAt)]
       ];
       const auditRows = [
@@ -6527,6 +6534,12 @@
       badge.className = `status-pill ${hasNin ? 'nin-updated' : 'nin-pending'}`;
       badge.textContent = hasNin ? 'NIN Updated' : 'NIN Not Entered';
     }
+    const serverStatusBadge = $('pvModalServerStatusBadge');
+    const serverRegistered = isVoterlistServerRegistered(record);
+    if (serverStatusBadge) {
+      serverStatusBadge.className = `status-pill ${serverRegistered ? 'nin-updated' : 'nin-pending'}`;
+      serverStatusBadge.textContent = serverRegistered ? 'Server Done' : 'Server Not Done';
+    }
     if ($('pvFieldNinNumber')) $('pvFieldNinNumber').value = formatNinDigits(record.ninNumber || '') || record.ninNumber || '';
     if ($('pvFieldNameEn')) $('pvFieldNameEn').value = record.applicantNameEn || '';
     if ($('pvFieldNameNp')) $('pvFieldNameNp').value = record.applicantNameNp || '';
@@ -6712,7 +6725,9 @@
   function renderPreVoterlist() {
     const list = Array.isArray(preVoterRecordsCache) ? preVoterRecordsCache : [];
     const totalCount = list.length;
-    const updatedCount = list.filter((r) => Boolean(String(r.ninNumber || '').trim())).length;
+    const updatedCount = list.filter((record) =>
+      isVoterlistServerRegistered(record) && Boolean(String(record.ninNumber || '').trim())
+    ).length;
     const pendingCount = totalCount - updatedCount;
 
     if ($('preVoterlistBadge')) $('preVoterlistBadge').textContent = String(totalCount);
@@ -6739,8 +6754,9 @@
         return String(r.id || r._id) === String(pendingUniversalPin.id);
       }
       const hasNin = Boolean(String(r.ninNumber || '').trim());
-      if (pvStatusFilter === 'pending_nin' && hasNin) return false;
-      if (pvStatusFilter === 'nin_updated' && !hasNin) return false;
+      const isComplete = isVoterlistServerRegistered(r) && hasNin;
+      if (pvStatusFilter === 'pending_nin' && isComplete) return false;
+      if (pvStatusFilter === 'nin_updated' && !isComplete) return false;
       if (query) {
         const hay = [
           r.requestNumber,
@@ -6763,8 +6779,8 @@
     });
 
     filtered.sort((a, b) => {
-      const aHas = Boolean(String(a.ninNumber || '').trim());
-      const bHas = Boolean(String(b.ninNumber || '').trim());
+      const aHas = isVoterlistServerRegistered(a) && Boolean(String(a.ninNumber || '').trim());
+      const bHas = isVoterlistServerRegistered(b) && Boolean(String(b.ninNumber || '').trim());
       if (sortMode === 'nameAsc') {
         if (aHas !== bHas) return aHas ? 1 : -1;
         return String(a.applicantNameEn || '').localeCompare(String(b.applicantNameEn || ''));
@@ -6793,11 +6809,12 @@
 
     filtered.forEach((rec) => {
       const hasNin = Boolean(String(rec.ninNumber || '').trim());
+      const isComplete = isVoterlistServerRegistered(rec) && hasNin;
       const createdIso = rec.createdAt || rec.updatedAt || '';
       const updatedIso = rec.updatedAt || rec.createdAt || '';
       const tr = document.createElement('tr');
       const isPinTarget = pendingUniversalPin && pendingUniversalPin.source === 'prevoterlist' && String(rec.id || rec._id) === String(pendingUniversalPin.id);
-      tr.className = `record-row pv-record-row ${hasNin ? 'pv-row-updated status-row-done' : 'pv-row-pending status-row-draft'}${isPinTarget ? ' us-jumped-target' : ''}`;
+      tr.className = `record-row pv-record-row ${isComplete ? 'pv-row-updated status-row-done' : 'pv-row-pending status-row-draft'}${isPinTarget ? ' us-jumped-target' : ''}`;
       const qrHref = getPreVoterPublicQrUrl(rec);
       const dobSecondary = [rec.mobilePhone, rec.citizenshipNo && `CC: ${rec.citizenshipNo}`].filter(Boolean).join(' · ') || '—';
       const pvActionsHtml = showPvActionsCol
@@ -6817,7 +6834,8 @@
           ${rec.applicantNameNp ? `<div class="table-secondary-value">${escapeHtml(rec.applicantNameNp)}</div>` : ''}
         </td>
         <td>
-          <span class="status-pill ${hasNin ? 'nin-updated' : 'nin-pending'}">${hasNin ? 'NIN Updated' : 'Pending NIN'}</span>
+          <span class="status-pill ${isComplete ? 'nin-updated' : 'nin-pending'}">${isComplete ? 'Server Registered' : 'Registration Pending'}</span>
+          <div class="table-secondary-value">${hasNin ? 'NIN Updated' : 'NIN Pending'}</div>
           ${hasNin ? `<span class="pv-nin-code">${escapeHtml(rec.ninNumber)}</span>` : ''}
         </td>
         <td>
@@ -6875,7 +6893,7 @@
     }
     const bsParts = bsYmd ? bsYmd.split('-').map(Number) : [];
     const isDone = sourceType === 'prevoterlist'
-      ? Boolean(rec && String(rec.ninNumber || '').trim())
+      ? Boolean(rec && isVoterlistServerRegistered(rec) && String(rec.ninNumber || '').trim())
       : Boolean(rec && rec.status === 'submitted');
     return {
       adYmd,
@@ -7743,6 +7761,7 @@
     pvRecords.forEach((rec) => {
       if (!rec) return;
       const hasNin = Boolean(String(rec.ninNumber || '').trim());
+      const isComplete = isVoterlistServerRegistered(rec) && hasNin;
       items.push({
         source: 'prevoterlist',
         id: String(rec.id || rec._id || ''),
@@ -7758,8 +7777,8 @@
         office: '',
         createdAt: rec.createdAt || rec.updatedAt || '',
         updatedAt: rec.updatedAt || rec.createdAt || '',
-        isDone: hasNin,
-        statusLabel: hasNin ? 'NIN Updated' : 'Pending NIN',
+        isDone: isComplete,
+        statusLabel: isComplete ? 'Voterlist Server Registered' : 'Pending Voterlist Registration',
       });
     });
 
